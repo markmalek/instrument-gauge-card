@@ -334,7 +334,7 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 /* A row placed in the footer sits at the line's end. */
 .gc-foot-row { margin-inline-start: auto; text-align: end; }
 @media (pointer: coarse) {
-  .gc-foot-row[data-entity] { display: inline-flex; align-items: center; min-height: 44px; }
+  .gc-foot-row[data-entity] { display: inline-flex; align-items: center; gap: 1ch; min-height: 44px; }
 }
 .gc-legend { display: inline-flex; align-items: center; gap: ${space(2)}; }
 .gc-legend-swatch { width: 14px; height: 8px; border-radius: 2px; background: ${mix("--gauge-ok", 38)}; }
@@ -342,6 +342,7 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 /* a narrow card */
 @container gc (max-width: 300px) {
   .gc { padding: ${space(4)} ${space(4)} ${space(3)}; }
+  .gc .gc-picture { margin-inline: calc(${space(4)} * -1); }
   .gc-value { font-size: ${size("3xl")}; }
 }
 `;

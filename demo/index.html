@@ -33,7 +33,7 @@
         <h1>Instrument Gauge Card</h1>
         <p>
           The card running in Home Assistant's own demo, on a made-up greenhouse. The readings move by
-          themselves. Installing and every option:
+          themselves, and the fern's picture changes when its soil runs dry. Installing and every option:
           <a href="https://github.com/markmalek/instrument-gauge-card">the README</a>.
         </p>
         <div class="bar">
@@ -54,7 +54,12 @@
             { "entity_id": "sensor.bench_probe_temperature", "state": "23.9", "attributes": { "friendly_name": "Bench probe", "unit_of_measurement": "°C" } },
             { "entity_id": "sensor.door_probe_temperature", "state": "21.4", "attributes": { "friendly_name": "Door probe", "unit_of_measurement": "°C" } },
             { "entity_id": "sensor.roof_probe_temperature", "state": "unavailable", "attributes": { "friendly_name": "Roof probe", "unit_of_measurement": "°C" } },
-            { "entity_id": "binary_sensor.greenhouse_vent", "state": "on", "attributes": { "friendly_name": "Roof vent" } }
+            { "entity_id": "binary_sensor.greenhouse_vent", "state": "on", "attributes": { "friendly_name": "Roof vent" } },
+            { "entity_id": "sensor.fern_soil_moisture", "state": "44", "attributes": { "friendly_name": "Fern soil moisture", "unit_of_measurement": "%" } },
+            { "entity_id": "sensor.fern_probe_battery", "state": "1.6", "attributes": { "friendly_name": "Fern probe battery", "unit_of_measurement": "V" } },
+            { "entity_id": "sensor.basil_soil_moisture", "state": "21", "attributes": { "friendly_name": "Basil soil moisture", "unit_of_measurement": "%" } },
+            { "entity_id": "sensor.basil_probe_battery", "state": "1.1", "attributes": { "friendly_name": "Basil probe battery", "unit_of_measurement": "V" } },
+            { "entity_id": "sensor.ficus_soil_moisture", "state": "72", "attributes": { "friendly_name": "Ficus soil moisture", "unit_of_measurement": "%" } }
           ]
         </script>
 
@@ -147,6 +152,110 @@
             </script>
           </ha-embed-card>
         </div>
+        <!-- A bar under a picture. The fern's reading moves: when it falls under 35 a rule
+             swaps in the dry picture, and the change fades. -->
+        <div class="grid">
+          <ha-embed-card provider="greenhouse">
+            <script type="text/yaml">
+              type: custom:instrument-gauge-card
+              mode: bar
+              name: Fern
+              entity: sensor.fern_soil_moisture
+              min: 0
+              max: 100
+              zones:
+                - { to: 35, tone: bad, label: Needs water }
+                - { to: 60, tone: ok, label: Ideal }
+                - { tone: info, label: Let dry }
+              footer: "Ideal {target}"
+              picture:
+                image: plant.png
+                rules:
+                  - { image: plant-dry.png, tone: bad }
+              rows:
+                - entity: sensor.fern_probe_battery
+                  name: Battery
+                  decimals: 1
+                  place: footer
+                  zones:
+                    - { to: 1.1, tone: warn, label: Low }
+                    - { tone: neutral }
+            </script>
+          </ha-embed-card>
+
+          <ha-embed-card provider="greenhouse">
+            <script type="text/yaml">
+              type: custom:instrument-gauge-card
+              mode: bar
+              name: Basil
+              entity: sensor.basil_soil_moisture
+              min: 0
+              max: 100
+              zones:
+                - { to: 35, tone: bad, label: Needs water }
+                - { to: 60, tone: ok, label: Ideal }
+                - { tone: info, label: Let dry }
+              footer: "Ideal {target}"
+              picture:
+                image: plant.png
+                rules:
+                  - { image: plant-dry.png, tone: bad }
+              rows:
+                - entity: sensor.basil_probe_battery
+                  name: Battery
+                  decimals: 1
+                  place: footer
+                  zones:
+                    - { to: 1.1, tone: warn, label: Low }
+                    - { tone: neutral }
+            </script>
+          </ha-embed-card>
+        </div>
+        <div class="grid">
+          <ha-embed-card provider="greenhouse">
+            <script type="text/yaml">
+              type: custom:instrument-gauge-card
+              mode: bar
+              name: Ficus
+              entity: sensor.ficus_soil_moisture
+              min: 0
+              max: 100
+              zones:
+                - { to: 35, tone: bad, label: Needs water }
+                - { to: 60, tone: ok, label: Ideal }
+                - { tone: info, label: Let dry }
+              footer: "Ideal {target}"
+              picture:
+                image: plant.png
+                rules:
+                  - { image: plant-dry.png, tone: bad }
+            </script>
+          </ha-embed-card>
+
+          <ha-embed-card provider="greenhouse">
+            <script type="text/yaml">
+              type: custom:instrument-gauge-card
+              mode: bar
+              name: Fern, no picture
+              entity: sensor.fern_soil_moisture
+              min: 0
+              max: 100
+              zones:
+                - { to: 35, tone: bad, label: Needs water }
+                - { to: 60, tone: ok, label: Ideal }
+                - { tone: info, label: Let dry }
+              footer: "Ideal {target}"
+              rows:
+                - entity: sensor.fern_probe_battery
+                  name: Battery
+                  decimals: 1
+                  place: footer
+                  zones:
+                    - { to: 1.1, tone: warn, label: Low }
+                    - { tone: neutral }
+            </script>
+          </ha-embed-card>
+        </div>
         </div>
       </ha-embed-provider>
     </main>
@@ -181,6 +290,7 @@
         "sensor.water_tank_level": { step: 1, min: 22, max: 100, digits: 0 },
         "sensor.bench_probe_temperature": { step: 0.3, min: 16, max: 31, digits: 1 },
         "sensor.door_probe_temperature": { step: 0.3, min: 14, max: 30, digits: 1 },
+        "sensor.fern_soil_moisture": { step: 3, min: 26, max: 58, digits: 0 },
       };
       await customElements.whenDefined("ha-embed-provider");
       await provider.updateComplete;

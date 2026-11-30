@@ -224,3 +224,21 @@ test("pictures fade, and not for a reader who asks for less motion", () => {
   );
   assert.match(rules, /\.gc-img\[data-fit="contain"\] \{ object-fit: contain; \}/);
 });
+
+test("a picture reaches the card's edges at either padding", () => {
+  const rules = STYLES.split("/* card */")[1];
+  // The picture pulls out by the card's own side padding, which a narrow card shrinks.
+  const side = (block: string) => block.match(/\.gc \{[^}]*padding: [^;]*;/)?.[0] ?? "";
+  const pull = (block: string) =>
+    block.match(/\.gc \.gc-picture \{[^}]*margin-inline: calc\((var\([^)]*\)) \* -1\);/)?.[1];
+  const narrow = rules.slice(rules.indexOf("@container gc (max-width: 300px)"));
+  const wide = rules.slice(0, rules.indexOf("@container gc (max-width: 300px)"));
+  assert.ok(pull(wide) && side(wide).includes(` ${pull(wide)} `), "wide");
+  assert.ok(pull(narrow) && side(narrow).includes(` ${pull(narrow)} `), "narrow");
+});
+
+test("a footer row under a finger keeps the space between its symbol and its word", () => {
+  const rules = STYLES.split("/* card */")[1];
+  // As a flex box, for its height, it would drop the space after the symbol: a gap holds it.
+  assert.match(rules, /\.gc-foot-row\[data-entity\] \{[^}]*display: inline-flex;[^}]*gap: 1ch;/);
+});

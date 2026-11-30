@@ -184,6 +184,10 @@ class InstrumentGaugeCard extends HTMLElement {
     const src = img?.classList?.contains("gc-img") ? img.getAttribute("src") : null;
     if (!src || !this.#frames) return;
     if (loaded) {
+      // A picture the browser already had loads at once, before its clear starting
+      // look was ever drawn, and would then appear with no fade. Reading its style
+      // makes the browser take that look in first.
+      if (img) void getComputedStyle(img).opacity;
       this.#frames = frameLoaded(this.#frames, src);
     } else {
       this.#failed.add(src);

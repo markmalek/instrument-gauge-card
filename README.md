@@ -1,21 +1,25 @@
 # Instrument Gauge Card
 
 A Home Assistant dashboard card that shows a number from any sensor on a dial, a ring or
-a comparison bar, with a status you can read without relying on color.
+a bar, with a status you can read without relying on color.
 
-- Three shapes: a **dial** for one sensor, **rings** for one sensor or a group, and a
-  **comparison bar** that puts several sensors on one scale.
+- Four shapes: a **dial** or a **bar** for one sensor, **rings** for one sensor or a
+  group, and a **comparison bar** that puts several sensors on one scale.
 - A status for each reading, from a target range or from zones you name: a symbol and a
   word as well as a color.
+- An optional **picture** on top with the status written over it. It can change with
+  the status or with any entity: a wilted plant when the soil is dry, a night picture
+  after sunset.
 - Follows your theme in light and dark, and sits in the same frame as the built-in cards.
 - A visual editor, so you can set it up without YAML.
-- One JavaScript file with no dependencies. It makes no network request.
+- One JavaScript file with no dependencies. It loads nothing from the network but a
+  picture you give it.
 
 [![Open your Home Assistant instance and open this repository inside the Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=markmalek&repository=instrument-gauge-card&category=plugin)
 
 ## Screenshots
 
-<img width="49%" alt="A dial, a ring, a group of rings and a comparison bar, in dark mode" src="https://raw.githubusercontent.com/markmalek/instrument-gauge-card/main/assets/modes-dark.png" /> <img width="49%" alt="The same cards in light mode" src="https://raw.githubusercontent.com/markmalek/instrument-gauge-card/main/assets/modes-light.png" />
+<img width="49%" alt="A dial, a ring, a group of rings, a comparison bar and three bars with a picture, in dark mode" src="https://raw.githubusercontent.com/markmalek/instrument-gauge-card/main/assets/modes-dark.png" /> <img width="49%" alt="The same cards in light mode" src="https://raw.githubusercontent.com/markmalek/instrument-gauge-card/main/assets/modes-light.png" />
 
 These are the card under Home Assistant's default theme, on a made-up greenhouse. Try it
 in your browser: [live demo](https://markmalek.github.io/instrument-gauge-card/).
@@ -58,7 +62,8 @@ covers the options most cards need; **Show code editor** takes any of the option
 
 The form turns itself off, and Home Assistant shows the code editor, for a config it
 cannot show: `entities` or `rows` written as entity ids alone (write each as
-`- entity: sensor.name` to use the form), or `band: attributes`.
+`- entity: sensor.name` to use the form), `band: attributes`, or a `picture` written
+as an address alone (write `picture: { image: … }`).
 
 ## Shapes
 
@@ -89,6 +94,28 @@ rows:
 The zone that holds the value is lit, a needle points at the value, and the zone's word
 sits beside the number. With a `band` and no `zones` the dial shows Low, In range and
 High. With neither it is one arc in the accent color.
+
+### `bar`: one sensor on a bar
+
+```yaml
+type: custom:instrument-gauge-card
+mode: bar
+name: Fern
+entity: sensor.fern_soil_moisture
+min: 0
+max: 100
+zones:
+  - { to: 35, tone: bad, label: Needs water }
+  - { to: 60, tone: ok, label: Ideal }
+  - { tone: info, label: Let dry }
+footer: "Ideal {target}"
+```
+
+The zones run along the bar with the number where each one ends written underneath. The
+zone that holds the value is lit, a marker stands at the value, and the zone's word sits
+beside the number. With a `band` and no `zones` the bar draws the target range and
+writes it between the ends. It is the shape that goes best under a
+[picture](#picture).
 
 ### `ring`: one sensor, or a group
 
@@ -154,9 +181,9 @@ The bar can be plain, carry one band, or carry several:
 
 | Option | Default | What it does |
 |---|---|---|
-| `mode` | `ring` | `semicircle`, `ring` or `compare` |
+| `mode` | `ring` | `semicircle`, `bar`, `ring` or `compare` |
 | `entity` | | One entity |
-| `entities` | | A list: one entity for a semicircle, up to 12 for rings, up to 4 for compare. An entry is an entity id or an object (below) |
+| `entities` | | A list: one entity for a semicircle or a bar, up to 12 for rings, up to 4 for compare. An entry is an entity id or an object (below) |
 | `name` | the first entity's name | The card's label |
 | `scope` | | The second part of the label. A ring group fills it in with a count when left out |
 | `min`, `max` | see [Scale](#scale) | The ends of the scale |
@@ -168,7 +195,8 @@ The bar can be plain, carry one band, or carry several:
 | `rows` | | Other entities listed under the gauge (below) |
 | `near` | `0.1` | How close to a band's edge counts as near the limit, as a share of the band's width (0 to 0.5) |
 | `columns` | wraps to fit | Columns in a ring group, 1 to 12 |
-| `footer` | | A few words in the footer |
+| `picture` | | A picture on top of the card, with the status over it ([below](#picture)) |
+| `footer` | | A few words in the footer. `{target}` in them is written as the first reading's target with its unit: the span of its `ok` zones, or its band (`footer: "Ideal {target}"` reads "Ideal 35 – 60 %") |
 | `labels` | English | Replaces the card's own words (below) |
 | `color_scheme` | `auto` | `auto` follows the theme. `dark` or `light` uses the card's built-in colors |
 | `tap_action` | `{ action: more-info }` | What a tap on a reading or a row does: `more-info` opens the entity's dialog, `none` does nothing |
@@ -179,11 +207,17 @@ that does not set its own.
 **An entity** may be `{ entity, name, unit, decimals, min, max, band, zones, color }`.
 `color` sets a compare marker's color.
 
-**A row** may be `{ entity, name, attribute, unit, decimals, map, tones, format }`:
+**A row** may be `{ entity, name, attribute, unit, decimals, map, tones, zones, place, format }`:
 
 - `attribute` shows that attribute instead of the state. A list is joined with commas.
 - `map` turns a raw state into the text shown: `{ "on": Open, "off": Closed }`.
 - `tones` gives a raw state a tone: `{ "on": warn }`.
+- `zones` gives a number a tone and a word, as a gauge's zones do: the zone that holds
+  the row's value sets its tone and symbol, and its `label` is written before the value
+  ("◆ Low · 1.1 V"). A zone here takes no `color`. `tones` wins for a state it names.
+- `place: footer` draws the row at the end of the footer line instead of on a line of
+  its own, as its name and value ("Battery 1.6 V"). When its zone gives a word, the
+  word takes the name's place. One row may be placed there.
 - `format: date` shows a state that holds a date as "Nov 12, 2026" in the reader's
   language, and `format: datetime` adds the time. Use it for an `input_datetime`, a
   date sensor or a timestamp sensor. A date with no offset keeps its clock time; a
@@ -199,8 +233,10 @@ A zone is `{ to, tone, label, color }`:
 - `to`: where the zone ends, in the unit the card shows. Each zone starts where the one
   before ended; the first starts at `min`, and the last may leave `to` out to run to
   `max`.
-- `tone`: `ok`, `warn`, `bad` or `neutral`. It gives the status its symbol and its
-  color, and the zone its color on the scale.
+- `tone`: `ok`, `warn`, `bad`, `info` or `neutral`. It gives the status its symbol and
+  its color, and the zone its color on the scale. `info` is for a state worth knowing
+  that is neither a fault nor a caution: it is drawn in the accent color with its own
+  symbol. `neutral` draws the zone in the accent color and gives the word no symbol.
 - `label`: the word shown when a value is in the zone. Optional.
 - `color`: the zone's own color on the scale, in place of its tone's. Optional. Any
   plain CSS color: a name (`teal`), a hex value (`"#2dd4bf"`), a function
@@ -215,14 +251,103 @@ zones:
   - { tone: warn, label: Warm, color: var(--orange-color) }
 ```
 
-A dial lights the zone that holds the value. A ring and a comparison bar draw every
-zone at the same strength, since a bar holds several values at once.
+A dial and a bar light the zone that holds the value. A ring and a comparison bar draw
+every zone at the same strength, since a comparison holds several values at once.
 
 ### Scale
 
 With `min` and `max` unset, a card that has a band uses the band with half its width
 added on each side (not below zero when the band is not), and a card with no band uses
 0 to 100.
+
+## Picture
+
+```yaml
+type: custom:instrument-gauge-card
+mode: bar
+name: Fern
+entity: sensor.fern_soil_moisture
+min: 0
+max: 100
+zones:
+  - { to: 35, tone: bad, label: Needs water }
+  - { to: 60, tone: ok, label: Ideal }
+  - { tone: info, label: Let dry }
+picture:
+  image: /local/plants/fern.jpg
+  aspect_ratio: "3:4"
+  rules:
+    - image: /local/plants/fern-night-dry.jpg
+      tone: bad
+      entity: sun.sun
+      state: below_horizon
+    - image: /local/plants/fern-dry.jpg
+      tone: bad
+    - image: /local/plants/fern-night.jpg
+      entity: sun.sun
+      state: below_horizon
+footer: "Ideal {target}"
+rows:
+  - entity: sensor.fern_probe_battery
+    name: Battery
+    decimals: 1
+    place: footer
+    zones:
+      - { to: 1.1, tone: warn, label: Low }
+      - { tone: neutral }
+```
+
+`picture: /local/plants/fern.jpg` alone is short for `picture: { image: … }`.
+
+| Option | Default | What it does |
+|---|---|---|
+| `image` | | The picture's address: a path such as `/local/plants/fern.jpg`, or an `https://` address. Nothing else is accepted |
+| `entity` | | An entity whose own picture is shown: an `image.` or `camera.` entity, a person, a media player. `image` stands in while it has none |
+| `aspect_ratio` | `4:3`, or `21:9` on a wide card | The picture's shape, width to height: `4:3`, `3/4`, `16x9` or a number |
+| `fit` | `cover` | `cover` fills the frame and crops. `contain` shows all of the picture |
+| `status` | `true` | `false` leaves the status off the picture and writes it under it |
+| `rules` | | Other pictures, each shown while its conditions hold (below) |
+
+A card with a picture is laid out a little differently:
+
+- The picture runs across the top of the card.
+- The status is written over its corner: the reading's own, or on a card with several
+  readings the card's as a whole ("2 out of range").
+- The card's name is written under the picture, in larger type, with `scope` after it.
+  A dial and a bar put their value on that line.
+- A press on the picture opens the entity, on a card with one entity.
+
+Every shape takes a picture. A wide card (a comparison, or more than two rings) uses a
+wide picture unless `aspect_ratio` says otherwise.
+
+### Pictures that change
+
+Each rule is another picture and the conditions for showing it:
+
+- `image`: the picture's address. Required.
+- `tone`: the card's status must be this tone, or one of a list: `ok`, `warn`, `bad`,
+  `info`, `neutral`, or `off` for a sensor with no reading. A gauge with no band and no
+  zones has no status, so a rule with a `tone` never matches on it.
+- `entity` and `state`: this entity's state must be this text, or one of a list. Use
+  `sun.sun` or a schedule for the time of day: the card has no clock of its own. Quote
+  `"on"` and `"off"`, or write them bare: both are read as the states.
+
+A rule needs a `tone`, an `entity` with a `state`, or both, and every condition it gives
+must hold. The first rule that matches wins, so put the most specific first. With no
+match the card shows the `entity`'s picture, then `image`. Up to 50 rules.
+
+A new picture loads behind the old one and fades in once it has loaded, so the frame is
+never blank. The fade is skipped for a reader whose system asks for reduced motion.
+
+### When a picture cannot load
+
+A picture that fails to load is passed over: the next rule that matches is shown, then
+the default. With nothing left the card draws as it would with no `picture` at all, so
+a dashboard works before its pictures exist. The card tries an address again when its
+config changes or the page is reloaded.
+
+Files under `/local/` (your `config/www` folder) are served without a sign-in. Do not
+put a picture there that should stay private.
 
 ## Status
 
@@ -241,7 +366,8 @@ An edge that sits at the end of the scale is not a limit: a reading of 0 on a 0 
 band is In range.
 
 From `zones`, the zone that holds the value gives the tone and the word: ● for `ok`,
-◆ for `warn`, and for `bad` ▼ below every `ok` zone, ▲ above every one, ■ otherwise.
+◆ for `warn`, ◇ for `info`, and for `bad` ▼ below every `ok` zone, ▲ above every one,
+■ otherwise.
 A zone may reach past the end of the scale: it is drawn up to the end, and still holds
 a reading beyond it.
 
@@ -260,8 +386,9 @@ off for the whole card. On a touch screen a row is at least 44 pixels tall.
 
 - **Sections view:** the card takes half a section, or all of it for a comparison or a
   group of more than two rings. Half a section is also its least width. Its height
-  follows its content.
-- **Masonry view:** the card reports a height that fits its shape and its rows.
+  follows its content, a picture included.
+- **Masonry view:** the card reports a height that fits its shape, its rows and its
+  picture.
 - Where a layout gives its cell more height, as a grid does for the shorter cards in a
   row, the card fills the cell and its footer moves to the bottom, so the cards in a
   row end on one line.
@@ -286,7 +413,7 @@ Each color the card draws with reads, in order:
 | Lines and the empty scale | `line`, `hair`, `track` | `--divider-color` |
 | A panel sunk into the card | `inset` | `--secondary-background-color` |
 | The solid color behind cut-out marks | `card` | `--card-background-color` |
-| Accent: the arc and the first marker | `ac`, `ac-line`, `hi` | `--primary-color` |
+| Accent: the arc, the first marker, and the `info` and `neutral` tones | `ac`, `ac-line`, `hi` | `--primary-color` |
 | Good | `live`, `up` | `--success-color` |
 | Warning | `warn`, `warn-text` | `--warning-color` |
 | Bad | `danger`, `down` | `--error-color` |

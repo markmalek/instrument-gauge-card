@@ -32,6 +32,12 @@ test("the form's fields are options the card reads", () => {
     "zones",
     "show_zones",
     "rows",
+    "picture.image",
+    "picture.entity",
+    "picture.aspect_ratio",
+    "picture.fit",
+    "picture.status",
+    "picture.rules",
     "columns",
     "near",
     "footer",
@@ -57,7 +63,18 @@ test("what the form writes is a config the card accepts", () => {
     band: { min: 10, max: 30 },
     zones: [{ to: 30, tone: "ok", label: "Dry" }, { tone: "bad" }],
     show_zones: false,
-    rows: [{ entity: "sensor.c", name: "C", format: "date", map: { on: "On" } }],
+    rows: [
+      { entity: "sensor.c", name: "C", format: "date", map: { on: "On" } },
+      { entity: "sensor.d", place: "footer", zones: [{ to: 1, tone: "warn", label: "Low" }] },
+    ],
+    picture: {
+      image: "/local/p.jpg",
+      entity: "image.p",
+      aspect_ratio: "3:4",
+      fit: "contain",
+      status: false,
+      rules: [{ image: "/local/q.jpg", tone: "bad" }],
+    },
     columns: 2,
     near: 0.2,
     footer: "Footer",
@@ -70,6 +87,8 @@ test("what the form writes is a config the card accepts", () => {
   assert.equal(config.entities.length, 2);
   assert.equal(config.tap, "none");
   assert.equal(config.showZones, false);
+  assert.equal(config.picture?.rules.length, 1);
+  assert.equal(config.rows[1].place, "footer");
 });
 
 test("every option the form offers is one the card knows", () => {
@@ -86,6 +105,18 @@ test("every option the form offers is one the card knows", () => {
   for (const color_scheme of pick("color_scheme")) {
     assert.doesNotThrow(() => parseConfig({ entity: "s.a", color_scheme } as RawConfig));
   }
+  for (const fit of pick("fit")) {
+    assert.doesNotThrow(() =>
+      parseConfig({ entity: "s.a", picture: { image: "/p.jpg", fit } } as RawConfig),
+    );
+  }
+  assert.deepEqual(pick("fit").sort(), ["contain", "cover"]);
+  // The tones a zone may take, and where a row may be placed.
+  const offered = JSON.stringify(SCHEMA);
+  for (const tone of ["ok", "warn", "bad", "info", "neutral"]) {
+    assert.ok(offered.includes(`"value":"${tone}"`), tone);
+  }
+  assert.ok(offered.includes('"value":"footer"'));
   assert.deepEqual(pick("mode").sort(), ["bar", "compare", "ring", "semicircle"]);
   assert.deepEqual(pick("color_scheme").sort(), ["auto", "dark", "light"]);
 });
@@ -97,6 +128,9 @@ test("a config the form cannot show turns the form off", () => {
   assert.throws(() => assertConfig({ entity: "sensor.a", rows: ["sensor.b"] }), /rows/);
   // `band: attributes` is a word where the form has two numbers.
   assert.throws(() => assertConfig({ entity: "sensor.a", band: "attributes" }), /target range/);
+  // A picture written as an address alone is text where the form has a group of fields.
+  assert.throws(() => assertConfig({ entity: "sensor.a", picture: "/local/p.jpg" }), /picture/);
+  assert.doesNotThrow(() => assertConfig({ entity: "sensor.a", picture: { image: "/p.jpg" } }));
   // What the form does not show at all is left alone.
   assert.doesNotThrow(() => assertConfig({ entity: "sensor.a", labels: { high: "Hoch" } }));
   assert.doesNotThrow(() => assertConfig({ entity: "sensor.a" }));
@@ -108,6 +142,11 @@ test("fields carry labels and a few carry help", () => {
     assert.ok(computeLabel({ name }), `${name} has a label`);
   }
   assert.match(computeHelper({ name: "near" }) ?? "", /near the limit/);
+  // The picture's entity is not the gauge's: it has its own label and help.
+  const pictureEntity = { name: "entity", key: "picture.entity" };
+  assert.match(computeLabel(pictureEntity) ?? "", /picture/i);
+  assert.match(computeHelper(pictureEntity) ?? "", /picture/i);
+  assert.match(computeHelper({ name: "entity" }) ?? "", /One sensor/);
   // No help is undefined, so Home Assistant draws none.
   assert.equal(computeHelper({ name: "footer" }), undefined);
 });
