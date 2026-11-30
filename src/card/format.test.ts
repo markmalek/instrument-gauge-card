@@ -154,6 +154,12 @@ test("a picture address is a path or an https address, and nothing else", () => 
     "data:image/png;base64,AAAA",
     "JaVaScRiPt:x",
     "file:///etc/passwd",
+    // Another site without a scheme: it would load over http on an http page.
+    "//x.test/p.png",
+    // A browser drops these characters, and what is left has a scheme.
+    "java\tscript:alert(1)",
+    "ht\ntp://x.test/p.png",
+    "\u0001javascript:alert(1)",
   ]) {
     assert.equal(isPictureAddress(bad), false, bad);
   }

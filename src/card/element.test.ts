@@ -354,3 +354,25 @@ test("a picture makes the card taller for a masonry view", async () => {
     5 + 6,
   );
 });
+
+test("pictures that all fail end at the plain card, however many a config names", async () => {
+  // More addresses than the card would remember if it forgot the oldest: forgetting
+  // one would make it the wanted picture again, and the card would never settle.
+  const rules = Array.from({ length: 25 }, (_, i) => ({
+    image: `/r${i}.png`,
+    entity: "sensor.fc",
+    state: "3.1",
+  }));
+  const card = await mounted({ ...BAR, picture: { image: "/default.png", rules } });
+  let errors = 0;
+  for (; errors < 60; errors++) {
+    const img = inside(card).querySelector("img.gc-img[data-front]");
+    if (!img) break;
+    img.dispatchEvent(new dom.window.Event("error"));
+    await settle();
+  }
+  assert.equal(errors, 26, "each address is tried once");
+  assert.equal(inside(card).querySelector(".gc-picture"), null);
+  assert.ok(inside(card).querySelector(".gc-head"));
+  card.remove();
+});

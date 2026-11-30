@@ -58,7 +58,8 @@ on the template; `npm run sync:shared` then brings the change here.
 - Text sizes, spacing, corners and fonts read Home Assistant's tokens through the
   helpers at the top of `styles.ts`. Numbers inside a drawing are its geometry and stay.
 - Nothing may depend on hover, and anything that can be tapped is a button the keyboard
-  reaches, at least 44 pixels tall under a finger.
+  reaches, at least 44 pixels tall under a finger. A second place to press for a control
+  the keyboard already reaches (the picture over a reading) need not be a button too.
 - Every string from a config or from Home Assistant goes through `esc()` before it
   becomes HTML.
 

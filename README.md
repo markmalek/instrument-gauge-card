@@ -301,9 +301,9 @@ rows:
 
 | Option | Default | What it does |
 |---|---|---|
-| `image` | | The picture's address: a path such as `/local/plants/fern.jpg`, or an `https://` address. Nothing else is accepted |
+| `image` | | The picture's address: a path such as `/local/plants/fern.jpg`, or an `https://` address. Nothing else is accepted, an address on another site with no `https://` included |
 | `entity` | | An entity whose own picture is shown: an `image.` or `camera.` entity, a person, a media player. `image` stands in while it has none |
-| `aspect_ratio` | `4:3`, or `21:9` on a wide card | The picture's shape, width to height: `4:3`, `3/4`, `16x9` or a number |
+| `aspect_ratio` | `4:3`, or `21:9` on a wide card | The picture's shape, width to height: `4:3`, `3/4`, `16x9` or a number, from `1:5` to `5:1` |
 | `fit` | `cover` | `cover` fills the frame and crops. `contain` shows all of the picture |
 | `status` | `true` | `false` leaves the status off the picture and writes it under it |
 | `rules` | | Other pictures, each shown while its conditions hold (below) |
@@ -316,6 +316,9 @@ A card with a picture is laid out a little differently:
 - The card's name is written under the picture, in larger type, with `scope` after it.
   A dial and a bar put their value on that line.
 - A press on the picture opens the entity, on a card with one entity.
+
+A `picture` with no `image`, no `entity` and no `rules` is no picture: the card draws
+as it would without the option.
 
 Every shape takes a picture. A wide card (a comparison, or more than two rings) uses a
 wide picture unless `aspect_ratio` says otherwise.

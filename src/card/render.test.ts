@@ -486,7 +486,7 @@ test("a bar with a picture is the picture, the pill, the name line and the bar",
   assert.equal(count(html, "<img"), 1);
   assert.match(html, /class="gc-pill" data-tone="ok"><span aria-hidden="true">●<\/span> Ideal</);
   assert.match(html, /class="gc-title-name">Monstera</);
-  assert.match(html, /class="gc-title-value"><span class="gc-value">37</);
+  assert.match(html, /class="gc-title-value" aria-hidden="true"><span class="gc-value">37</);
   assert.ok(!html.includes("gc-head") && !html.includes("gc-hero-main"));
   assert.ok(!html.includes("gc-status"));
   assert.match(html, /class="gc-picture" style="aspect-ratio:1\.3333" data-entity="sensor\.soil">/);
@@ -514,14 +514,17 @@ test("with a picture and no reading, the pill says so", () => {
 test("status: false writes the status on the name line and draws no pill", () => {
   const html = render({ ...PLANT, picture: { image: "/local/p.jpg", status: false } });
   assert.ok(!html.includes("gc-pill"));
-  assert.match(html, /class="gc-title-value">.*class="gc-status" data-tone="ok"/);
+  assert.match(
+    html,
+    /class="gc-title-value" aria-hidden="true">.*class="gc-status" data-tone="ok"/,
+  );
 });
 
 test("a dial with a picture drops the line under it and keeps its needle", () => {
   const html = render({ ...WITH, mode: "semicircle" });
   assert.ok(!html.includes("gc-hero"));
   assert.match(html, /class="gc-needle"/);
-  assert.match(html, /class="gc-title-value"><span class="gc-value">37</);
+  assert.match(html, /class="gc-title-value" aria-hidden="true"><span class="gc-value">37</);
 });
 
 test("one ring with a picture keeps its number and drops its name and status", () => {

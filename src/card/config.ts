@@ -145,6 +145,8 @@ const TAP_ACTIONS: TapAction[] = ["more-info", "none"];
 const RULE_TONES: ShownTone[] = [...TONES, "off"];
 const FITS: PictureFit[] = ["cover", "contain"];
 const MAX_RULES = 50;
+const MIN_RATIO = 0.2;
+const MAX_RATIO = 5;
 const MAX_ENTITIES: Record<Mode, number> = { semicircle: 1, ring: 12, compare: 4, bar: 1 };
 
 /**
@@ -323,9 +325,10 @@ function aspectOf(value: unknown): number | undefined {
     const parts = /^\s*(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)\s*$/i.exec(value);
     ratio = parts ? Number(parts[1]) / Number(parts[2]) : Number(value.trim() || Number.NaN);
   }
-  return Number.isFinite(ratio) && ratio > 0
+  // Past these the frame is a hair, or taller than any screen.
+  return Number.isFinite(ratio) && ratio >= MIN_RATIO && ratio <= MAX_RATIO
     ? ratio
-    : fail("picture.aspect_ratio must be a shape such as 4:3, or a number above 0");
+    : fail("picture.aspect_ratio must be a shape such as 4:3, from 1:5 to 5:1");
 }
 
 /** One value or a list of them, as a list. */
@@ -342,11 +345,13 @@ function stateText(value: unknown): string {
 function ruleOf(raw: unknown): PictureRule {
   if (!isObject(raw)) return fail("each picture rule must be { image, tone, entity, state }");
   const image = addressOf(raw.image, "a picture rule's image");
-  const tones = listOf(raw.tone).map((tone) =>
-    RULE_TONES.includes(tone as ShownTone)
+  const tones = listOf(raw.tone).map((written) => {
+    // YAML reads a bare `off` as false.
+    const tone = written === false ? "off" : written;
+    return RULE_TONES.includes(tone as ShownTone)
       ? (tone as ShownTone)
-      : fail(`a picture rule's tone must be one of ${RULE_TONES.join(", ")}`),
-  );
+      : fail(`a picture rule's tone must be one of ${RULE_TONES.join(", ")}`);
+  });
   const entity = raw.entity === undefined || raw.entity === null ? undefined : entityId(raw.entity);
   const states = listOf(raw.state).map(stateText);
   // An entity with no state to match, or a state with no entity, is half a condition.
@@ -361,11 +366,19 @@ function ruleOf(raw: unknown): PictureRule {
   });
 }
 
+/** Text an option holds, or undefined when it is missing or was emptied in the form. */
+const filled = (value: unknown): unknown =>
+  value === undefined || value === null || value === "" ? undefined : value;
+
+/**
+ * The picture, or undefined for none. A picture with no image, no entity and no rules
+ * is none: the form's Picture group can hold only a fit or a status, or an address that
+ * was emptied, and that must not be an error on the card.
+ */
 function pictureOf(value: unknown): PictureConfig | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value === "string") value = { image: value };
-  if (!isObject(value)) return fail("picture must be an address or a list of options");
-  const raw = value;
+  if (filled(value) === undefined) return undefined;
+  const raw = typeof value === "string" ? { image: value } : value;
+  if (!isObject(raw)) return fail("picture must be an address or a list of options");
   if (raw.rules !== undefined && raw.rules !== null && !Array.isArray(raw.rules)) {
     fail("picture.rules must be a list");
   }
@@ -375,21 +388,17 @@ function pictureOf(value: unknown): PictureConfig | undefined {
   if (!FITS.includes(fit as PictureFit)) fail("picture.fit must be cover or contain");
   const status = raw.status ?? true;
   if (typeof status !== "boolean") fail("picture.status must be true or false");
+  const image = filled(raw.image);
+  const entity = filled(raw.entity);
   const picture = compact({
-    image:
-      raw.image === undefined || raw.image === null
-        ? undefined
-        : addressOf(raw.image, "picture.image"),
-    entity: raw.entity === undefined || raw.entity === null ? undefined : entityId(raw.entity),
-    aspectRatio: aspectOf(raw.aspect_ratio),
+    image: image === undefined ? undefined : addressOf(image, "picture.image"),
+    entity: entity === undefined ? undefined : entityId(entity),
+    aspectRatio: aspectOf(filled(raw.aspect_ratio)),
     fit: fit as PictureFit,
     status: status as boolean,
     rules,
   });
-  if (!picture.image && !picture.entity && !rules.length) {
-    fail("picture needs an image or an entity, or rules");
-  }
-  return picture;
+  return picture.image || picture.entity || rules.length ? picture : undefined;
 }
 
 /** A tap opens the entity's more-info dialog unless the config turns that off. */

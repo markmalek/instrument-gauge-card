@@ -551,3 +551,14 @@ test("a group with a picture counts in the pill, or in the scope when the pill i
   assert.equal(group(undefined).scope, "1 out of range");
   assert.equal(group(undefined, "compare").scope, undefined);
 });
+
+test("a rule matches one reading's tone even when its zone has no word", () => {
+  // A neutral zone with no label has nothing for the pill to say, but it is the status.
+  const quiet = pictured(
+    { image: "/day.webp", rules: [{ image: "/quiet.webp", tone: "neutral" }] },
+    undefined,
+    { zones: [{ to: 20, tone: "warn" }, { tone: "neutral" }] },
+  );
+  assert.equal(quiet.picture?.src, "/quiet.webp");
+  assert.equal(quiet.pill, undefined);
+});

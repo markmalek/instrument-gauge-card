@@ -165,6 +165,9 @@ export function isPlainColor(color: string): boolean {
   return /^[#a-zA-Z0-9(),.%\s-]+$/.test(color) && !/url\s*\(/i.test(color);
 }
 
+/** Whether text holds a tab, a line break or another character below a space. */
+const hasControl = (text: string) => [...text].some((ch) => ch.charCodeAt(0) < 0x20);
+
 /**
  * Whether text may be a picture's address: a path, on this site or relative to the
  * page, or an https address. Anything with another scheme (`http:`, `data:`,
@@ -172,10 +175,15 @@ export function isPlainColor(color: string): boolean {
  * name.
  */
 export function isPictureAddress(text: string): boolean {
-  if (text.trim() === "") return false;
-  if (/^https:\/\//i.test(text)) return true;
-  // A scheme is letters before the first colon, with no slash or query mark before it.
-  return !/^[a-z][a-z0-9+.-]*:/i.test(text.trim());
+  const address = text.trim();
+  // A browser drops tabs, line breaks and control characters from an address, so what
+  // is checked here would not be what is fetched.
+  if (address === "" || hasControl(text)) return false;
+  if (/^https:\/\//i.test(address)) return true;
+  // `//host/file` names another site with no scheme: it would follow the page's own.
+  if (address.startsWith("//")) return false;
+  // A scheme is letters before the first colon.
+  return !/^[a-z][a-z0-9+.-]*:/i.test(address);
 }
 
 /** Text made safe to place in HTML, as content or inside a quoted attribute. */

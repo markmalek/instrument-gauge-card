@@ -38,7 +38,7 @@ interface Hass {
 /** The attributes of an entity's state that change what the card draws. */
 const DRAWN_ATTRIBUTES = ["min", "max", "unit_of_measurement", "friendly_name"];
 const RINGS_PER_ROW = 4;
-/** How many picture addresses that failed to load the card remembers. */
+/** How many failed picture addresses the card remembers beyond those its config names. */
 const MAX_FAILED = 20;
 /** A card's width in a sections view, half a section and a whole one, in pixels. */
 const HALF_WIDTH = 288;
@@ -190,12 +190,25 @@ class InstrumentGaugeCard extends HTMLElement {
       if (img) void getComputedStyle(img).opacity;
       this.#frames = frameLoaded(this.#frames, src);
     } else {
-      this.#failed.add(src);
-      // The oldest address is forgotten first.
-      if (this.#failed.size > MAX_FAILED) this.#failed.delete([...this.#failed][0]);
+      this.#forget(src);
       this.#frames = frameFailed(this.#frames, src);
     }
     this.#render();
+  }
+
+  /**
+   * Remember an address that failed. An address the config names is kept for as long
+   * as the config: forgetting one would make it the wanted picture again, and a card
+   * whose pictures all fail would try them in turn forever. Only an entity's own
+   * addresses, which change over time, are forgotten, the oldest first.
+   */
+  #forget(src: string) {
+    this.#failed.add(src);
+    if (this.#failed.size <= MAX_FAILED) return;
+    const picture = this.#config?.picture;
+    const named = new Set([picture?.image, ...(picture?.rules ?? []).map((rule) => rule.image)]);
+    const passing = [...this.#failed].find((address) => !named.has(address));
+    if (passing !== undefined) this.#failed.delete(passing);
   }
 
   /**

@@ -123,7 +123,8 @@ function title(model: GaugeModel): string {
     const r = model.readings[0];
     const unit = r.unit ? `<span class="gc-unit">${esc(r.unit)}</span>` : "";
     const status = model.pill ? "" : statusHtml(r.status);
-    value = `<span class="gc-title-value"><span class="gc-value">${esc(r.text)}</span>${unit}${status}</span>`;
+    // Hidden from a screen reader: the reading's own button already says the value.
+    value = `<span class="gc-title-value" aria-hidden="true"><span class="gc-value">${esc(r.text)}</span>${unit}${status}</span>`;
     gone = off(r);
   }
   return `<div class="gc-title"${gone}><span class="gc-title-name">${esc(model.label)}</span>${scope}${value}</div>`;

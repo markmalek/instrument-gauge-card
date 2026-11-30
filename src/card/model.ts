@@ -327,9 +327,10 @@ export function buildModel(
     return `${diff} ${fill(config.labels.versus, "name", first.name)}`;
   });
   const pill = config.picture ? pillFor(readings, config.labels) : undefined;
-  const src = config.picture
-    ? pictureAddress(config.picture, pill?.tone, states, failed)
-    : undefined;
+  // A rule reads the status itself: one reading's own, which may have no word for the
+  // pill to say, or for several the card's as a whole.
+  const tone = readings.length === 1 ? first.status?.tone : pill?.tone;
+  const src = config.picture ? pictureAddress(config.picture, tone, states, failed) : undefined;
   const pictured = config.picture !== undefined && src !== undefined;
   // A group's count is in the header's scope. With a picture it is in the pill, or in
   // the scope when the pill is turned off, for a comparison as for rings.

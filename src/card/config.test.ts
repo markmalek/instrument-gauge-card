@@ -269,11 +269,15 @@ test("a picture that cannot be right is refused with the reason", () => {
   for (const bad of ["javascript:alert(1)", "http://x.test/p.png", "data:image/png;base64,AAAA"]) {
     assert.throws(picture(bad), /picture.image must be a path or an https address/);
   }
-  assert.throws(picture({}), /picture needs an image or an entity/);
   assert.throws(picture(7), /picture must be an address or a list of options/);
   assert.throws(picture({ image: "/p.jpg", aspect_ratio: "wide" }), /picture.aspect_ratio/);
   assert.throws(picture({ image: "/p.jpg", aspect_ratio: "4:0" }), /picture.aspect_ratio/);
   assert.throws(picture({ image: "/p.jpg", aspect_ratio: -1 }), /picture.aspect_ratio/);
+  // A shape no picture has: the frame would be a hair, or taller than any screen.
+  assert.throws(picture({ image: "/p.jpg", aspect_ratio: 0.00001 }), /picture.aspect_ratio/);
+  assert.throws(picture({ image: "/p.jpg", aspect_ratio: "100:1" }), /picture.aspect_ratio/);
+  assert.doesNotThrow(picture({ image: "/p.jpg", aspect_ratio: "1:5" }));
+  assert.doesNotThrow(picture({ image: "/p.jpg", aspect_ratio: "5:1" }));
   assert.throws(
     picture({ image: "/p.jpg", fit: "stretch" }),
     /picture.fit must be cover or contain/,
@@ -320,4 +324,28 @@ test("picture rules: an image with a tone, an entity's state, or both", () => {
     () => parseConfig({ entity: "s.a", picture: { rules: many } as never }),
     /at most 50 rules/,
   );
+});
+
+test("a picture with nothing to show is no picture, as the form may leave it", () => {
+  // The form's Picture group can hold only a fit or a status, or an emptied address.
+  for (const empty of [
+    {},
+    { fit: "cover" },
+    { status: false },
+    { image: "" },
+    { image: "", rules: [] },
+  ]) {
+    assert.equal(parseConfig({ entity: "s.a", picture: empty } as never).picture, undefined);
+  }
+  assert.equal(parseConfig({ entity: "s.a", picture: "" } as never).picture, undefined);
+});
+
+test("a rule's tone written as a bare off is the tone off", () => {
+  // YAML reads a bare `off` as false.
+  const tones = (tone: unknown) =>
+    parseConfig({ entity: "s.a", picture: { rules: [{ image: "/x.webp", tone }] } } as never)
+      .picture?.rules[0].tones;
+  assert.deepEqual(tones(false), ["off"]);
+  assert.deepEqual(tones([false, "bad"]), ["off", "bad"]);
+  assert.throws(() => tones(true), /tone must be one of/);
 });
