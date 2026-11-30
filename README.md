@@ -58,7 +58,7 @@ in your browser: [live demo](https://markmalek.github.io/instrument-gauge-card/)
 Edit a dashboard, choose **Add card** and search for **Instrument Gauge**. The form
 covers the options most cards need; **Show code editor** takes any of the options below.
 
-<img width="60%" alt="The card's visual editor: its shape, entity, name, scale and a list of zones, with a live preview beside the form" src="https://raw.githubusercontent.com/markmalek/instrument-gauge-card/main/assets/editor.png" />
+<img width="60%" alt="The card's visual editor with its Picture group open: the address, an entity, the shape, the fit, the status switch and the rules, with a live preview beside the form" src="https://raw.githubusercontent.com/markmalek/instrument-gauge-card/main/assets/editor.png" />
 
 The form turns itself off, and Home Assistant shows the code editor, for a config it
 cannot show: `entities` or `rows` written as entity ids alone (write each as
