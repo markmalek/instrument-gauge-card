@@ -1,18 +1,25 @@
 // A card's picture changes with a fade: the new one loads behind the one that shows
 // and comes to the front once it has loaded. So the card holds up to two pictures, in
 // two slots that take turns at the front.
+//
+// Each slot knows whether its own picture has loaded. A picture comes to the front only
+// when it has: the one in front may itself still be loading (the first picture a card
+// shows goes straight there), and it must not come back over a loaded one before it has
+// anything to show.
+
+type Slot = "a" | "b";
 
 /** The pictures a card holds: one in front, and perhaps one behind it. */
 export interface Frames {
   a?: string;
   b?: string;
   /** The slot that shows. */
-  front: "a" | "b";
-  /** Whether the picture behind has loaded, so it can come to the front at once. */
-  ready: boolean;
+  front: Slot;
+  /** Whether each slot's picture has loaded. */
+  ready: Record<Slot, boolean>;
 }
 
-const other = (slot: "a" | "b") => (slot === "a" ? "b" : "a");
+const other = (slot: Slot): Slot => (slot === "a" ? "b" : "a");
 
 /**
  * The frames once `src` is the picture wanted. The first picture goes to the front.
@@ -21,20 +28,17 @@ const other = (slot: "a" | "b") => (slot === "a" ? "b" : "a");
  * nothing changes.
  */
 export function wantFrame(frames: Frames | undefined, src: string): Frames {
-  if (!frames) return { a: src, front: "a", ready: false };
+  if (!frames) return { a: src, front: "a", ready: { a: false, b: false } };
   const back = other(frames.front);
   if (frames[frames.front] === src) return frames;
-  if (frames[back] === src) {
-    // Both have loaded now: the one that leaves the front is ready to come back.
-    return frames.ready ? { ...frames, front: back, ready: true } : frames;
-  }
-  return { ...frames, [back]: src, ready: false };
+  if (frames[back] === src) return frames.ready[back] ? { ...frames, front: back } : frames;
+  return { ...frames, [back]: src, ready: { ...frames.ready, [back]: false } };
 }
 
-/** The frames once the picture at `src` has loaded: the one behind is then ready. */
+/** The frames once the picture at `src` has loaded, in whichever slot holds it. */
 export function frameLoaded(frames: Frames, src: string): Frames {
-  const back = other(frames.front);
-  return frames[back] === src && !frames.ready ? { ...frames, ready: true } : frames;
+  const slot = (["a", "b"] as const).find((s) => frames[s] === src && !frames.ready[s]);
+  return slot ? { ...frames, ready: { ...frames.ready, [slot]: true } } : frames;
 }
 
 /**
@@ -43,11 +47,14 @@ export function frameLoaded(frames: Frames, src: string): Frames {
  * nothing is held.
  */
 export function frameFailed(frames: Frames, src: string): Frames | undefined {
-  const back = other(frames.front);
-  if (frames[back] === src)
-    return { [frames.front]: frames[frames.front], front: frames.front, ready: false };
-  if (frames[frames.front] !== src) return frames;
-  return frames.ready && frames[back]
-    ? { [back]: frames[back], front: back, ready: false }
-    : undefined;
+  const front = frames.front;
+  const back = other(front);
+  const only = (slot: Slot): Frames => ({
+    [slot]: frames[slot],
+    front: slot,
+    ready: { a: false, b: false, [slot]: frames.ready[slot] },
+  });
+  if (frames[back] === src) return only(front);
+  if (frames[front] !== src) return frames;
+  return frames[back] && frames.ready[back] ? only(back) : undefined;
 }

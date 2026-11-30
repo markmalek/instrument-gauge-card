@@ -281,6 +281,8 @@ test("a new picture loads behind the old one and comes to the front when it has 
   const card = await mounted(SUN, sun("above_horizon"));
   const first = inside(card).querySelector("img.gc-img-a");
   assert.equal(first?.getAttribute("src"), "/day.webp");
+  first?.dispatchEvent(new dom.window.Event("load"));
+  await settle();
   card.hass = { states: sun("below_horizon") };
   const back = inside(card).querySelector("img.gc-img-b");
   assert.equal(back?.getAttribute("src"), "/night.webp");
@@ -374,5 +376,27 @@ test("pictures that all fail end at the plain card, however many a config names"
   assert.equal(errors, 26, "each address is tried once");
   assert.equal(inside(card).querySelector(".gc-picture"), null);
   assert.ok(inside(card).querySelector(".gc-head"));
+  card.remove();
+});
+
+test("a slow first picture does not come back over the one that loaded in its place", async () => {
+  // The day picture never finishes loading before night falls and the night picture
+  // loads. Day is then wanted again: the loaded night picture stays until day arrives.
+  const card = await mounted(SUN, sun("above_horizon"));
+  const day = inside(card).querySelector("img.gc-img-a");
+  card.hass = { states: sun("below_horizon") };
+  const night = inside(card).querySelector("img.gc-img-b");
+  night?.dispatchEvent(new dom.window.Event("load"));
+  await settle();
+  assert.equal(night?.getAttribute("data-front"), "true");
+  card.hass = { states: sun("above_horizon") };
+  await settle();
+  assert.equal(night?.getAttribute("data-front"), "true", "the loaded picture stays in front");
+  assert.equal(day?.hasAttribute("data-front"), false, "the pending one waits behind");
+  assert.equal(inside(card).querySelector("img.gc-img-a"), day);
+  day?.dispatchEvent(new dom.window.Event("load"));
+  await settle();
+  assert.equal(day?.getAttribute("data-front"), "true", "and comes forward once it has loaded");
+  assert.equal(night?.hasAttribute("data-front"), false);
   card.remove();
 });

@@ -92,7 +92,7 @@ function header(model: GaugeModel): string {
 function picture(model: GaugeModel, frames: Frames | undefined): string {
   const view = model.picture;
   if (!view) return "";
-  const held = frames ?? { a: view.src, front: "a", ready: false };
+  const held: Frames = frames ?? { a: view.src, front: "a", ready: { a: false, b: false } };
   const images = (["a", "b"] as const)
     .map((slot) => {
       const src = held[slot];

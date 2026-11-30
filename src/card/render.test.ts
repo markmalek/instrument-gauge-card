@@ -575,7 +575,7 @@ test("two held pictures are both drawn, and only the front one is marked", () =>
       a: "/old.webp",
       b: "/local/p.jpg",
       front: "a",
-      ready: false,
+      ready: { a: true, b: false },
     },
   );
   assert.match(
@@ -591,7 +591,7 @@ test("two held pictures are both drawn, and only the front one is marked", () =>
       a: "/old.webp",
       b: "/local/p.jpg",
       front: "b",
-      ready: true,
+      ready: { a: true, b: true },
     },
   );
   assert.match(flipped, /class="gc-img gc-img-a" data-fit="cover" src="\/old\.webp"/);
