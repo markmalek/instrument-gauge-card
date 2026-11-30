@@ -1,0 +1,367 @@
+# Instrument Gauge Card
+
+A Home Assistant dashboard card that shows a number from any sensor on a dial, a ring or
+a comparison bar, with a status you can read without relying on color.
+
+- Three shapes: a **dial** for one sensor, **rings** for one sensor or a group, and a
+  **comparison bar** that puts several sensors on one scale.
+- A status for each reading, from a target range or from zones you name: a symbol and a
+  word as well as a color.
+- Follows your theme in light and dark, and sits in the same frame as the built-in cards.
+- A visual editor, so you can set it up without YAML.
+- One JavaScript file with no dependencies. It makes no network request.
+
+[![Open your Home Assistant instance and open this repository inside the Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=markmalek&repository=instrument-gauge-card&category=plugin)
+
+## Screenshots
+
+<img width="49%" alt="A dial, a ring, a group of rings and a comparison bar, in dark mode" src="https://raw.githubusercontent.com/markmalek/instrument-gauge-card/main/assets/modes-dark.png" /> <img width="49%" alt="The same cards in light mode" src="https://raw.githubusercontent.com/markmalek/instrument-gauge-card/main/assets/modes-light.png" />
+
+These are the card under Home Assistant's default theme, on a made-up greenhouse. Try it
+in your browser: [live demo](https://markmalek.github.io/instrument-gauge-card/).
+
+## What it needs
+
+- **Home Assistant 2026.5 or later.** It is tested on 2026.5 and 2026.11; the
+  Marketplace and HACS do not offer it to an older version.
+- **Entities:** any entity whose state is a number, such as a `sensor` or an
+  `input_number`. Rows under the gauge can show any entity or attribute.
+- **No integration** and no other card.
+
+## Install
+
+### With the Marketplace or HACS
+
+1. Click the button above, or add the repository by hand:
+   - **Home Assistant 2026.11 and later (Marketplace):** Marketplace → **Add from
+     link**, and paste `https://github.com/markmalek/instrument-gauge-card`.
+   - **HACS:** ⋮ menu → **Custom repositories**, add the same link with the type
+     **Dashboard**.
+2. Open **Instrument Gauge Card** and install it. The dashboard resource is added for
+   you.
+3. Reload the browser tab.
+
+### By hand
+
+1. Download `instrument-gauge-card.js` from the
+   [latest release](https://github.com/markmalek/instrument-gauge-card/releases/latest).
+2. Copy it to the `www` folder next to your `configuration.yaml`.
+3. Add a dashboard resource (Settings → Dashboards → ⋮ → Resources) with the URL
+   `/local/instrument-gauge-card.js` and the type **JavaScript module**.
+
+## Add it to a dashboard
+
+Edit a dashboard, choose **Add card** and search for **Instrument Gauge**. The form
+covers the options most cards need; **Show code editor** takes any of the options below.
+
+<img width="60%" alt="The card's visual editor: its shape, entity, name, scale and a list of zones, with a live preview beside the form" src="https://raw.githubusercontent.com/markmalek/instrument-gauge-card/main/assets/editor.png" />
+
+The form turns itself off, and Home Assistant shows the code editor, for a config it
+cannot show: `entities` or `rows` written as entity ids alone (write each as
+`- entity: sensor.name` to use the form), or `band: attributes`.
+
+## Shapes
+
+### `semicircle`: one sensor on a dial
+
+```yaml
+type: custom:instrument-gauge-card
+mode: semicircle
+name: Greenhouse
+scope: Air
+entity: sensor.greenhouse_temperature
+min: 5
+max: 40
+decimals: 1
+zones:
+  - { to: 15, tone: bad, label: Cold }
+  - { to: 28, tone: ok, label: Growing }
+  - { to: 33, tone: warn, label: Warm }
+  - { tone: bad, label: Hot }
+rows:
+  - { entity: sensor.greenhouse_humidity, name: Humidity }
+  - entity: binary_sensor.greenhouse_vent
+    name: Roof vent
+    map: { "on": Open, "off": Closed }
+    tones: { "on": ok }
+```
+
+The zone that holds the value is lit, a needle points at the value, and the zone's word
+sits beside the number. With a `band` and no `zones` the dial shows Low, In range and
+High. With neither it is one arc in the accent color.
+
+### `ring`: one sensor, or a group
+
+```yaml
+type: custom:instrument-gauge-card
+mode: ring
+name: Growing conditions
+entities:
+  - entity: sensor.greenhouse_humidity
+    name: Humidity
+    min: 0
+    max: 100
+    band: { min: 50, max: 75 }
+  - entity: sensor.greenhouse_co2
+    name: CO₂
+    min: 300
+    max: 1500
+    zones:
+      - { to: 400, tone: warn, label: Low }
+      - { to: 1000, tone: ok, label: Good }
+      - { tone: warn, label: High }
+  - entity: sensor.greenhouse_soil_moisture
+    name: Soil moisture
+    min: 0
+    max: 100
+    band: { min: 35, max: 60 }
+```
+
+Each ring draws its target range, an arc from the start of the scale to the value, and
+a dot at the value in the status color. A group wraps to fit the card's width, or uses
+`columns`. A group's header says how many readings are out of range.
+
+### `compare`: several sensors on one scale
+
+```yaml
+type: custom:instrument-gauge-card
+mode: compare
+name: Thermometers
+scope: Three probes
+min: 10
+max: 35
+decimals: 1
+band: { min: 18, max: 28 }
+entities:
+  - { entity: sensor.bench_probe_temperature, name: Bench }
+  - { entity: sensor.door_probe_temperature, name: Door }
+  - { entity: sensor.roof_probe_temperature, name: Roof }
+```
+
+Each entity gets a panel with its value and a marker on the bar. From the second entity
+on, the panel also shows the difference from the first. All markers share the card's
+`min`, `max`, `band` and `zones`. With `band: attributes` the band comes from the first
+entity that has the attributes.
+
+The bar can be plain, carry one band, or carry several:
+
+- **No band.** Leave out `band` and `zones`: the markers sit on a plain bar.
+- **One band.** `band: { min, max }` draws the target range.
+- **Several bands.** `zones` draws each zone as a band along the bar, with the number
+  where each zone ends written underneath. Zones win over a band.
+
+## Options
+
+| Option | Default | What it does |
+|---|---|---|
+| `mode` | `ring` | `semicircle`, `ring` or `compare` |
+| `entity` | | One entity |
+| `entities` | | A list: one entity for a semicircle, up to 12 for rings, up to 4 for compare. An entry is an entity id or an object (below) |
+| `name` | the first entity's name | The card's label |
+| `scope` | | The second part of the label. A ring group fills it in with a count when left out |
+| `min`, `max` | see [Scale](#scale) | The ends of the scale |
+| `band` | | The target range: `{ min, max }`, or `attributes` to read the entity's `min` and `max` attributes |
+| `zones` | | Named parts of the scale: `[{ to, tone, label, color }]`, rising. Zones win over a band (below) |
+| `show_zones` | `true` | `false` keeps the zones' words and leaves their bands off the dial, ring or bar |
+| `unit` | the entity's unit | |
+| `decimals` | by size | Digits after the point, 0 to 6 |
+| `rows` | | Other entities listed under the gauge (below) |
+| `near` | `0.1` | How close to a band's edge counts as near the limit, as a share of the band's width (0 to 0.5) |
+| `columns` | wraps to fit | Columns in a ring group, 1 to 12 |
+| `footer` | | A few words in the footer |
+| `labels` | English | Replaces the card's own words (below) |
+| `color_scheme` | `auto` | `auto` follows the theme. `dark` or `light` uses the card's built-in colors |
+| `tap_action` | `{ action: more-info }` | What a tap on a reading or a row does: `more-info` opens the entity's dialog, `none` does nothing |
+
+`min`, `max`, `band`, `zones`, `unit` and `decimals` on the card apply to every entity
+that does not set its own.
+
+**An entity** may be `{ entity, name, unit, decimals, min, max, band, zones, color }`.
+`color` sets a compare marker's color.
+
+**A row** may be `{ entity, name, attribute, unit, decimals, map, tones, format }`:
+
+- `attribute` shows that attribute instead of the state. A list is joined with commas.
+- `map` turns a raw state into the text shown: `{ "on": Open, "off": Closed }`.
+- `tones` gives a raw state a tone: `{ "on": warn }`.
+- `format: date` shows a state that holds a date as "Nov 12, 2026" in the reader's
+  language, and `format: datetime` adds the time. Use it for an `input_datetime`, a
+  date sensor or a timestamp sensor. A date with no offset keeps its clock time; a
+  timestamp is shown in the reader's time zone. A state that is not a date, such as
+  `unavailable`, is shown as it would be without `format`.
+
+Quote `"on"` and `"off"` in YAML, or they are read as true and false.
+
+### Zones
+
+A zone is `{ to, tone, label, color }`:
+
+- `to`: where the zone ends, in the unit the card shows. Each zone starts where the one
+  before ended; the first starts at `min`, and the last may leave `to` out to run to
+  `max`.
+- `tone`: `ok`, `warn`, `bad` or `neutral`. It gives the status its symbol and its
+  color, and the zone its color on the scale.
+- `label`: the word shown when a value is in the zone. Optional.
+- `color`: the zone's own color on the scale, in place of its tone's. Optional. Any
+  plain CSS color: a name (`teal`), a hex value (`"#2dd4bf"`), a function
+  (`rgb(45, 212, 191)`) or a variable of your theme (`var(--accent-color)`). Quote a
+  hex value in YAML, or the `#` starts a comment. The status word and symbol keep the
+  tone's color, so they stay readable on the card.
+
+```yaml
+zones:
+  - { to: 18, tone: neutral, label: Cold, color: "#38bdf8" }
+  - { to: 24, tone: ok, label: Comfortable }
+  - { tone: warn, label: Warm, color: var(--orange-color) }
+```
+
+A dial lights the zone that holds the value. A ring and a comparison bar draw every
+zone at the same strength, since a bar holds several values at once.
+
+### Scale
+
+With `min` and `max` unset, a card that has a band uses the band with half its width
+added on each side (not below zero when the band is not), and a card with no band uses
+0 to 100.
+
+## Status
+
+Status is a symbol and a word as well as a color.
+
+From a `band`:
+
+| Value | Status |
+|---|---|
+| below the band | ▼ Low |
+| above the band | ▲ High |
+| inside, within `near` of an edge | ◆ Near limit |
+| inside otherwise | ● In range |
+
+An edge that sits at the end of the scale is not a limit: a reading of 0 on a 0 to 0.3
+band is In range.
+
+From `zones`, the zone that holds the value gives the tone and the word: ● for `ok`,
+◆ for `warn`, and for `bad` ▼ below every `ok` zone, ▲ above every one, ■ otherwise.
+A zone may reach past the end of the scale: it is drawn up to the end, and still holds
+a reading beyond it.
+
+With no band and no zones the gauge is plain and shows no status.
+
+A sensor that is missing, unavailable or not a number shows "—" and ○ Unavailable, in
+gray.
+
+## Taps and the keyboard
+
+A tap on a reading or a row opens that entity's more-info dialog. Each one is a button:
+Tab reaches it, and Enter or Space opens it. `tap_action: { action: none }` turns this
+off for the whole card. On a touch screen a row is at least 44 pixels tall.
+
+## Size
+
+- **Sections view:** the card takes half a section, or all of it for a comparison or a
+  group of more than two rings. Half a section is also its least width. Its height
+  follows its content.
+- **Masonry view:** the card reports a height that fits its shape and its rows.
+- Where a layout gives its cell more height, as a grid does for the shorter cards in a
+  row, the card fills the cell and its footer moves to the bottom, so the cards in a
+  row end on one line.
+
+## Colors and themes
+
+The card's frame is Home Assistant's own, so its background, border, corners and shadow
+come from your theme as they do for the built-in cards. Spacing, text sizes, corners
+and fonts read Home Assistant's design tokens.
+
+Each color the card draws with reads, in order:
+
+1. an `--instrument-*` variable, if your theme sets it (the
+   [Instrument](https://github.com/markmalek/ha-instrument-theme) theme sets them all);
+2. a standard Home Assistant theme variable;
+3. a built-in value for dark or light.
+
+| The card's color | `--instrument-*` | Home Assistant variable |
+|---|---|---|
+| Text and numbers | `text`, `strong` | `--primary-text-color` |
+| Soft text, labels | `soft`, `muted`, `faint` | `--secondary-text-color` |
+| Lines and the empty scale | `line`, `hair`, `track` | `--divider-color` |
+| A panel sunk into the card | `inset` | `--secondary-background-color` |
+| The solid color behind cut-out marks | `card` | `--card-background-color` |
+| Accent: the arc and the first marker | `ac`, `ac-line`, `hi` | `--primary-color` |
+| Good | `live`, `up` | `--success-color` |
+| Warning | `warn`, `warn-text` | `--warning-color` |
+| Bad | `danger`, `down` | `--error-color` |
+| Unavailable | `off` | `--state-unavailable-color` |
+| The `/` in the label | `sep` | `--disabled-text-color` |
+| Second, third and fourth markers | `cyan`, `series-3`, `series-4` | `--color-4`, `--color-5`, `--color-2` |
+
+To point the card at a color of your own, set the `--instrument-*` name in your theme
+(without the leading dashes, as themes write variables):
+
+```yaml
+My theme:
+  instrument-danger: "#b91c1c"
+  instrument-ac: var(--accent-color)
+```
+
+This is also how to use a theme that sets only Home Assistant's newer `--ha-color-*`
+tokens for status colors, which the card does not read by itself:
+
+```yaml
+  instrument-danger: var(--ha-color-fill-danger-loud-resting)
+```
+
+Dark or light is judged from the theme's own colors: text lighter than the card means
+dark. Home Assistant reports a dark mode only for themes that declare one, and many
+community themes are one fixed palette, so its answer is only the fallback.
+
+Under a glass theme, one whose `ha-card-background` is see-through, the panels sunk
+into the card are a see-through wash too. A theme can set that wash with
+`instrument-inset-glass`.
+
+`color_scheme: dark` or `color_scheme: light` on a card skips the theme's colors and
+uses the built-in ones.
+
+## Words
+
+`labels` replaces any of the card's words, for another language or other wording:
+
+```yaml
+labels:
+  in_range: Im Bereich
+  near_limit: Nahe am Grenzwert
+  high: Hoch
+  low: Niedrig
+  unavailable: Nicht verfügbar
+  target_range: Zielbereich
+  target: Ziel
+  out_of_range: "{n} außerhalb"
+  near_limits: "{n} nahe am Grenzwert"
+  versus: "ggü. {name}"
+```
+
+`{n}` is a count and `{name}` is the first marker's name on a compare card. Numbers are
+written for Home Assistant's language.
+
+## Help
+
+- Something looks wrong, or an idea:
+  [open an issue](https://github.com/markmalek/instrument-gauge-card/issues/new/choose).
+- A question, or a dashboard to show:
+  [Discussions](https://github.com/markmalek/instrument-gauge-card/discussions).
+- After an update the card looks unchanged: reload the browser tab, or clear the
+  companion app's frontend cache (Settings → Companion app → Debugging).
+
+<!-- ha-marketplace:exclude-start -->
+
+## Contributing
+
+See [CONTRIBUTING.md](https://github.com/markmalek/instrument-gauge-card/blob/main/CONTRIBUTING.md)
+for how to build the card, run it against a local Home Assistant and send a change, and
+[CHANGELOG.md](https://github.com/markmalek/instrument-gauge-card/blob/main/CHANGELOG.md)
+for what each release changed.
+
+<!-- ha-marketplace:exclude-end -->
+
+## License
+
+[MIT](https://github.com/markmalek/instrument-gauge-card/blob/main/LICENSE)

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Instrument Gauge Card: live demo</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { margin: 0; padding: 24px 16px 48px; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f3f4f6; color: #111827; }
+      body[data-scheme="dark"] { background: #111318; color: #e5e7eb; }
+      main { max-width: 1024px; margin: 0 auto; }
+      /* ?shot leaves only the cards, for a screenshot. */
+      body[data-shot] .intro { display: none; }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      p { margin: 0 0 16px; line-height: 1.5; }
+      a { color: inherit; }
+      .bar { display: flex; gap: 8px; margin: 0 0 20px; }
+      button { font: inherit; min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; }
+      button[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; color: #fff; }
+      /* Laid out as a sections view lays cards out: sections 320 to 500 pixels wide,
+         each a grid of 12 columns. A card takes the columns it asks for. */
+      .sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 500px)); gap: 24px; justify-content: center; align-items: start; }
+      .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
+    </style>
+    <!-- Home Assistant's demo: real dashboard cards on a made-up home, all in the browser. -->
+    <script type="module" src="https://demo.home-assistant.io/embed.js"></script>
+    <!-- The card, after the demo's script. -->
+    <script type="module" src="./instrument-gauge-card.js"></script>
+  </head>
+  <body>
+    <main>
+      <header class="intro">
+        <h1>Instrument Gauge Card</h1>
+        <p>
+          The card running in Home Assistant's own demo, on a made-up greenhouse. The readings move by
+          themselves. Installing and every option:
+          <a href="https://github.com/markmalek/instrument-gauge-card">the README</a>.
+        </p>
+        <div class="bar">
+          <button type="button" data-set="light">Light</button>
+          <button type="button" data-set="dark">Dark</button>
+        </div>
+      </header>
+
+      <ha-embed-provider id="greenhouse">
+        <script type="application/json">
+          [
+            { "entity_id": "sensor.greenhouse_temperature", "state": "24.6", "attributes": { "friendly_name": "Greenhouse temperature", "unit_of_measurement": "°C" } },
+            { "entity_id": "sensor.greenhouse_humidity", "state": "62", "attributes": { "friendly_name": "Greenhouse humidity", "unit_of_measurement": "%" } },
+            { "entity_id": "sensor.greenhouse_co2", "state": "640", "attributes": { "friendly_name": "Greenhouse CO₂", "unit_of_measurement": "ppm" } },
+            { "entity_id": "sensor.greenhouse_soil_moisture", "state": "41", "attributes": { "friendly_name": "Soil moisture", "unit_of_measurement": "%" } },
+            { "entity_id": "sensor.greenhouse_light", "state": "18400", "attributes": { "friendly_name": "Light", "unit_of_measurement": "lx" } },
+            { "entity_id": "sensor.water_tank_level", "state": "71", "attributes": { "friendly_name": "Water tank", "unit_of_measurement": "%", "min": 30, "max": 100 } },
+            { "entity_id": "sensor.bench_probe_temperature", "state": "23.9", "attributes": { "friendly_name": "Bench probe", "unit_of_measurement": "°C" } },
+            { "entity_id": "sensor.door_probe_temperature", "state": "21.4", "attributes": { "friendly_name": "Door probe", "unit_of_measurement": "°C" } },
+            { "entity_id": "sensor.roof_probe_temperature", "state": "unavailable", "attributes": { "friendly_name": "Roof probe", "unit_of_measurement": "°C" } },
+            { "entity_id": "binary_sensor.greenhouse_vent", "state": "on", "attributes": { "friendly_name": "Roof vent" } }
+          ]
+        </script>
+
+        <div class="sections">
+        <div class="grid">
+          <ha-embed-card provider="greenhouse">
+            <script type="text/yaml">
+              type: custom:instrument-gauge-card
+              mode: semicircle
+              name: Greenhouse
+              scope: Air
+              entity: sensor.greenhouse_temperature
+              min: 5
+              max: 40
+              decimals: 1
+              zones:
+                - { to: 15, tone: bad, label: Cold }
+                - { to: 28, tone: ok, label: Growing }
+                - { to: 33, tone: warn, label: Warm }
+                - { tone: bad, label: Hot }
+              rows:
+                - { entity: sensor.greenhouse_humidity, name: Humidity }
+                - entity: binary_sensor.greenhouse_vent
+                  name: Roof vent
+                  map: { "on": Open, "off": Closed }
+                  tones: { "on": ok }
+            </script>
+          </ha-embed-card>
+
+          <ha-embed-card provider="greenhouse">
+            <script type="text/yaml">
+              type: custom:instrument-gauge-card
+              mode: ring
+              name: Water tank
+              entity: sensor.water_tank_level
+              min: 0
+              max: 100
+              band: attributes
+              footer: Refilled by the rain barrel
+            </script>
+          </ha-embed-card>
+
+        </div>
+        <div class="grid">
+          <ha-embed-card provider="greenhouse">
+            <script type="text/yaml">
+              type: custom:instrument-gauge-card
+              mode: ring
+              name: Growing conditions
+              entities:
+                - entity: sensor.greenhouse_humidity
+                  name: Humidity
+                  min: 0
+                  max: 100
+                  band: { min: 50, max: 75 }
+                - entity: sensor.greenhouse_co2
+                  name: CO₂
+                  min: 300
+                  max: 1500
+                  zones:
+                    - { to: 400, tone: warn, label: Low }
+                    - { to: 1000, tone: ok, label: Good }
+                    - { tone: warn, label: High }
+                - entity: sensor.greenhouse_soil_moisture
+                  name: Soil moisture
+                  min: 0
+                  max: 100
+                  band: { min: 35, max: 60 }
+                - entity: sensor.greenhouse_light
+                  name: Light
+                  min: 0
+                  max: 40000
+            </script>
+          </ha-embed-card>
+
+          <ha-embed-card provider="greenhouse">
+            <script type="text/yaml">
+              type: custom:instrument-gauge-card
+              mode: compare
+              name: Thermometers
+              scope: Three probes
+              min: 10
+              max: 35
+              decimals: 1
+              band: { min: 18, max: 28 }
+              entities:
+                - { entity: sensor.bench_probe_temperature, name: Bench }
+                - { entity: sensor.door_probe_temperature, name: Door }
+                - { entity: sensor.roof_probe_temperature, name: Roof }
+            </script>
+          </ha-embed-card>
+        </div>
+        </div>
+      </ha-embed-provider>
+    </main>
+
+    <script type="module">
+      const provider = document.querySelector("ha-embed-provider");
+      const buttons = [...document.querySelectorAll("button[data-set]")];
+      const dark = matchMedia("(prefers-color-scheme: dark)");
+
+      /** Light or dark for the page and for the demo's cards. */
+      function set(scheme) {
+        provider.setAttribute("color-scheme", scheme);
+        document.body.dataset.scheme = scheme;
+        for (const button of buttons) {
+          button.setAttribute("aria-pressed", String(button.dataset.set === scheme));
+        }
+      }
+      for (const button of buttons) button.addEventListener("click", () => set(button.dataset.set));
+      // ?scheme=dark or ?scheme=light opens the page in that mode. For a screenshot,
+      // ?still keeps the readings where they are and ?shot leaves only the cards.
+      const query = new URLSearchParams(location.search);
+      if (query.has("shot")) document.body.dataset.shot = "";
+      const asked = query.get("scheme");
+      set(asked === "dark" || asked === "light" ? asked : dark.matches ? "dark" : "light");
+
+      // Readings that wander, so the card can be seen updating in place.
+      const WANDER = {
+        "sensor.greenhouse_temperature": { step: 0.4, min: 12, max: 36, digits: 1 },
+        "sensor.greenhouse_humidity": { step: 1.5, min: 40, max: 85, digits: 0 },
+        "sensor.greenhouse_co2": { step: 25, min: 380, max: 1300, digits: 0 },
+        "sensor.greenhouse_soil_moisture": { step: 1, min: 28, max: 66, digits: 0 },
+        "sensor.water_tank_level": { step: 1, min: 22, max: 100, digits: 0 },
+        "sensor.bench_probe_temperature": { step: 0.3, min: 16, max: 31, digits: 1 },
+        "sensor.door_probe_temperature": { step: 0.3, min: 14, max: 30, digits: 1 },
+      };
+      await customElements.whenDefined("ha-embed-provider");
+      await provider.updateComplete;
+      if (!query.has("still")) setInterval(() => {
+        for (const [id, { step, min, max, digits }] of Object.entries(WANDER)) {
+          const entity = provider.hass?.mockEntities?.[id];
+          if (!entity) continue;
+          const now = Number(provider.hass.states[id]?.state);
+          const next = Math.min(max, Math.max(min, now + (Math.random() - 0.5) * 2 * step));
+          entity.update({ state: next.toFixed(digits) });
+        }
+      }, 2500);
+    </script>
+  </body>
+</html>

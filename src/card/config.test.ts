@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseConfig } from "./config";
+
+test("one entity is a ring with the default words", () => {
+  const c = parseConfig({ type: "custom:instrument-gauge-card", entity: "sensor.room_humidity" });
+  assert.equal(c.mode, "ring");
+  assert.deepEqual(c.entities, [{ entity: "sensor.room_humidity" }]);
+  assert.equal(c.near, 0.1);
+  assert.equal(c.colorScheme, "auto");
+  assert.equal(c.tap, "more-info");
+  assert.deepEqual(c.rows, []);
+  assert.equal(c.labels.near_limit, "Near limit");
+});
+
+test("card-level scale, band and unit reach every entity that sets none", () => {
+  const c = parseConfig({
+    mode: "ring",
+    min: 0,
+    max: 9,
+    band: "attributes",
+    unit: "ppm",
+    entities: ["sensor.a", { entity: "sensor.b", max: 1, band: { min: 0, max: 0.4 } }],
+  });
+  assert.deepEqual(c.entities[0], {
+    entity: "sensor.a",
+    min: 0,
+    max: 9,
+    band: "attributes",
+    unit: "ppm",
+  });
+  assert.deepEqual(c.entities[1], {
+    entity: "sensor.b",
+    min: 0,
+    max: 1,
+    band: { min: 0, max: 0.4 },
+    unit: "ppm",
+  });
+});
+
+test("a compare card keeps one scale and one band for all its markers", () => {
+  const c = parseConfig({
+    mode: "compare",
+    min: 2000,
+    max: 4000,
+    band: { min: 2500, max: 3500 },
+    entities: [{ entity: "sensor.lab", name: "Lab test", min: 0 }, "sensor.cell"],
+  });
+  assert.equal(c.entities[0].min, 2000);
+  assert.deepEqual(c.entities[1].band, { min: 2500, max: 3500 });
+});
+
+test("rows take an id or an object, and words can be replaced", () => {
+  const c = parseConfig({
+    entity: "sensor.a",
+    rows: [
+      "sensor.b",
+      { entity: "binary_sensor.c", name: "Cell", map: { on: "Generating" }, tones: { on: "ok" } },
+    ],
+    labels: { in_range: "Im Bereich" },
+  });
+  assert.deepEqual(c.rows[0], { entity: "sensor.b" });
+  assert.equal(c.rows[1].map?.on, "Generating");
+  assert.equal(c.labels.in_range, "Im Bereich");
+  assert.equal(c.labels.high, "High");
+});
+
+test("a config that cannot draw says which option is wrong", () => {
+  assert.throws(() => parseConfig(undefined), /needs a config/);
+  assert.throws(() => parseConfig({}), /needs an entity/);
+  assert.throws(() => parseConfig({ entity: "nope" }), /not an entity id/);
+  assert.throws(
+    () => parseConfig({ entity: "sensor.a", mode: "dial" as never }),
+    /mode must be one of/,
+  );
+  assert.throws(() => parseConfig({ entity: "sensor.a", min: 5, max: 5 }), /min must be below max/);
+  assert.throws(
+    () => parseConfig({ entity: "sensor.a", band: { min: 4, max: 2 } }),
+    /band min must not be above/,
+  );
+  assert.throws(
+    () =>
+      parseConfig({
+        entity: "sensor.a",
+        zones: [
+          { to: 5, tone: "ok" },
+          { to: 3, tone: "bad" },
+        ],
+      }),
+    /zones must rise/,
+  );
+  assert.throws(
+    () => parseConfig({ entity: "sensor.a", zones: [{ to: 5, tone: "red" as never }] }),
+    /tone must be one of/,
+  );
+  assert.throws(
+    () => parseConfig({ mode: "semicircle", entities: ["sensor.a", "sensor.b"] }),
+    /semicircle shows one entity/,
+  );
+  assert.throws(
+    () => parseConfig({ mode: "compare", entities: ["s.a", "s.b", "s.c", "s.d", "s.e"] }),
+    /at most 4/,
+  );
+  assert.throws(
+    () => parseConfig({ entities: Array.from({ length: 13 }, (_, i) => `sensor.x${i}`) }),
+    /at most 12/,
+  );
+  assert.throws(() => parseConfig({ entity: "sensor.a", near: 0.6 }), /near must be from 0 to 0.5/);
+});
+
+test("a row's format is date or datetime, and anything else is refused", () => {
+  const c = parseConfig({
+    entity: "sensor.a",
+    rows: [
+      { entity: "input_datetime.a", format: "date" },
+      { entity: "input_datetime.a", format: "datetime" },
+      { entity: "input_datetime.a" },
+    ],
+  });
+  assert.equal(c.rows[0].format, "date");
+  assert.equal(c.rows[1].format, "datetime");
+  assert.equal("format" in c.rows[2], false);
+  assert.throws(
+    () =>
+      parseConfig({
+        entity: "sensor.a",
+        rows: [{ entity: "input_datetime.a", format: "relative" as "date" }],
+      }),
+    /a row's format must be one of date, datetime/,
+  );
+});
+
+const zoned = (zone: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+  parseConfig({ entity: "sensor.a", zones: [zone as never], ...more });
+
+test("a zone can carry its own color, and only a plain CSS color", () => {
+  const named = zoned({ to: 30, tone: "ok", label: "Dry", color: "#2dd4bf" });
+  assert.deepEqual(named.entities[0].zones, [
+    { to: 30, tone: "ok", label: "Dry", color: "#2dd4bf" },
+  ]);
+  assert.equal(
+    zoned({ tone: "ok", color: "rgb(45, 212, 191)" }).entities[0].zones?.[0].color,
+    "rgb(45, 212, 191)",
+  );
+  assert.equal(zoned({ tone: "ok", color: "teal" }).entities[0].zones?.[0].color, "teal");
+  assert.equal("color" in (zoned({ tone: "ok" }).entities[0].zones?.[0] ?? {}), false);
+  assert.equal(
+    zoned({ tone: "ok", color: "var(--accent-color)" }).entities[0].zones?.[0].color,
+    "var(--accent-color)",
+  );
+  for (const color of ["red; background: blue", 'red" onload="x', "url(x)", "red}"]) {
+    assert.throws(() => zoned({ tone: "ok", color }), /a zone's color must be a plain CSS color/);
+  }
+});
+
+test("zones are drawn unless show_zones turns them off", () => {
+  assert.equal(parseConfig({ entity: "sensor.a" }).showZones, true);
+  assert.equal(zoned({ tone: "ok" }, { show_zones: false }).showZones, false);
+  assert.equal(zoned({ tone: "ok" }, { show_zones: true }).showZones, true);
+  assert.throws(
+    () => zoned({ tone: "ok" }, { show_zones: "no" as never }),
+    /show_zones must be true or false/,
+  );
+});
+
+test("color_scheme is auto, dark or light", () => {
+  assert.equal(parseConfig({ entity: "sensor.a", color_scheme: "dark" }).colorScheme, "dark");
+  assert.throws(
+    () => parseConfig({ entity: "sensor.a", color_scheme: "sepia" as never }),
+    /color_scheme must be one of auto, dark, light/,
+  );
+});
+
+test("tap_action is more-info unless the config says none", () => {
+  const tap = (tap_action: unknown) =>
+    parseConfig({ entity: "sensor.a", tap_action: tap_action as never }).tap;
+  assert.equal(tap(undefined), "more-info");
+  assert.equal(tap({ action: "more-info" }), "more-info");
+  assert.equal(tap({ action: "none" }), "none");
+  // An action the card does not perform is refused, not ignored.
+  for (const bad of [{ action: "toggle" }, "none", {}]) {
+    assert.throws(() => tap(bad), /tap_action must be \{ action: more-info \| none \}/);
+  }
+});

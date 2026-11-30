@@ -1,0 +1,54 @@
+name: Something is wrong
+description: The card draws the wrong thing, looks wrong under a theme, or shows an error.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: A screenshot and the card's YAML are the most useful things you can send. Hide anything private first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What is wrong
+      description: What you see, and what you expected to see.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: The card's config
+      description: From the card's code editor. Entity ids can be replaced with made-up ones.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Drag an image in here.
+  - type: input
+    id: version
+    attributes:
+      label: Card version
+      description: The browser console prints it when a dashboard loads, as "instrument-gauge-card 1.0.0".
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.11.3"
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Browser or app
+      description: "For example: Chrome on Windows, Safari on iPhone, the Android companion app."
+    validations:
+      required: true
+  - type: input
+    id: theme
+    attributes:
+      label: Theme
+      description: The theme in use and whether it is in dark or light mode.

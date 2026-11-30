@@ -1,0 +1,289 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseConfig, type RawConfig } from "./config";
+import { buildModel, type HaState } from "./model";
+
+const st = (state: string, attributes: Record<string, unknown> = {}): HaState => ({
+  state,
+  attributes,
+});
+const STATES: Record<string, HaState> = {
+  "sensor.fc": st("5.95", {
+    min: "2",
+    max: "4",
+    unit_of_measurement: "ppm",
+    friendly_name: "Free Chlorine",
+  }),
+  "sensor.cu": st("0.0", { min: "0", max: "0.3", unit_of_measurement: "ppm" }),
+  "sensor.ph": st("8.0", { unit_of_measurement: "" }),
+  "sensor.lab": st("3047.0", { unit_of_measurement: "ppm" }),
+  "sensor.cell": st("3419", { unit_of_measurement: "ppm" }),
+  "sensor.gone": st("unavailable"),
+  "binary_sensor.alert": st("on", { alert_messages: ["CELL_TEMP_SCALEBACK"] }),
+  "binary_sensor.gen": st("off"),
+};
+const model = (raw: RawConfig) => buildModel(parseConfig(raw), STATES, "en-US");
+
+test("band: attributes reads numeric strings and gives a status", () => {
+  const m = model({ entity: "sensor.fc", min: 0, max: 9, band: "attributes" });
+  const r = m.readings[0];
+  assert.deepEqual(r.band, { min: 2, max: 4 });
+  assert.equal(r.text, "5.95");
+  assert.equal(r.unit, "ppm");
+  assert.equal(r.name, "Free Chlorine");
+  assert.deepEqual(r.status, { tone: "bad", symbol: "▲", label: "High" });
+  assert.equal(m.tone, "bad");
+  assert.equal(m.legend, true);
+  assert.ok(Math.abs((r.t ?? 0) - 5.95 / 9) < 1e-9);
+});
+
+test("attributes that are missing mean no band, a 0 to 100 scale and no status", () => {
+  const r = model({ entity: "sensor.ph", band: "attributes" }).readings[0];
+  assert.equal(r.band, undefined);
+  assert.deepEqual(r.scale, { min: 0, max: 100 });
+  assert.equal(r.status, undefined);
+});
+
+test("a band with no scale gets one around it", () => {
+  const r = model({ entity: "sensor.cu", band: "attributes" }).readings[0];
+  assert.deepEqual(r.scale, { min: 0, max: 0.45 });
+  assert.equal(r.status?.label, "In range");
+});
+
+test("an unavailable sensor is a dash and gray, never NaN", () => {
+  const m = model({ entity: "sensor.gone", min: 0, max: 9, band: { min: 2, max: 4 } });
+  const r = m.readings[0];
+  assert.equal(r.value, null);
+  assert.equal(r.t, null);
+  assert.equal(r.text, "—");
+  assert.deepEqual(r.status, { tone: "off", symbol: "○", label: "Unavailable" });
+  // Gray, and still not a healthy card: the header's dot follows it.
+  assert.equal(m.tone, "off");
+  assert.equal(JSON.stringify(m).includes("NaN"), false);
+  assert.equal(model({ entity: "sensor.not_there" }).readings[0].text, "—");
+});
+
+test("zones win over a band, and a ring group counts what is out of range", () => {
+  const m = model({
+    mode: "ring",
+    min: 0,
+    max: 9,
+    entities: [
+      { entity: "sensor.fc", band: "attributes" },
+      { entity: "sensor.cu", max: 0.6, band: "attributes" },
+      {
+        entity: "sensor.ph",
+        min: 6.8,
+        max: 8.4,
+        band: { min: 7.2, max: 7.8 },
+        zones: [
+          { to: 7.8, tone: "ok", label: "Fine" },
+          { tone: "bad", label: "Alkaline" },
+        ],
+      },
+    ],
+  });
+  assert.equal(m.readings[2].status?.label, "Alkaline");
+  assert.equal(m.scope, "2 out of range");
+  assert.equal(model({ mode: "ring", entities: ["sensor.ph", "sensor.lab"] }).scope, undefined);
+  assert.equal(model({ entity: "sensor.fc", scope: "Lab test" }).scope, "Lab test");
+});
+
+test("a compare card gives the difference from the first marker", () => {
+  const m = model({
+    mode: "compare",
+    min: 2000,
+    max: 4000,
+    band: { min: 2500, max: 3500 },
+    entities: [
+      { entity: "sensor.lab", name: "Lab test" },
+      { entity: "sensor.cell", name: "Cell average" },
+      "sensor.gone",
+    ],
+  });
+  assert.equal(m.readings[0].text, "3,047");
+  assert.deepEqual(m.deltas, [undefined, "+372 vs Lab test", undefined]);
+  assert.equal(m.readings[1].status?.label, "Near limit");
+});
+
+test("rows show numbers, mapped states and attributes, with a tone", () => {
+  const m = model({
+    entity: "sensor.fc",
+    rows: [
+      { entity: "sensor.ph", name: "pH", decimals: 1 },
+      { entity: "binary_sensor.gen", name: "Chlorinator", map: { on: "Generating", off: "Idle" } },
+      {
+        entity: "binary_sensor.alert",
+        name: "Alert",
+        attribute: "alert_messages",
+        tones: { on: "warn" },
+      },
+      { entity: "sensor.lab" },
+      { entity: "binary_sensor.gen", attribute: "nothing" },
+    ],
+  });
+  assert.deepEqual(m.rows[0], {
+    entity: "sensor.ph",
+    name: "pH",
+    text: "8.0",
+    tone: "neutral",
+    symbol: "",
+  });
+  assert.equal(m.rows[1].text, "Idle");
+  assert.deepEqual(m.rows[2], {
+    entity: "binary_sensor.alert",
+    name: "Alert",
+    text: "Cell temp scaleback",
+    tone: "warn",
+    symbol: "◆",
+  });
+  assert.equal(m.rows[3].text, "3,047 ppm");
+  assert.equal(m.rows[4].text, "—");
+});
+
+test("a compare card puts every marker on one scale and one band", () => {
+  const states: Record<string, HaState> = {
+    "sensor.lab": st("3047", { min: "2500", max: "3500" }),
+    "sensor.cell": st("3900"),
+  };
+  const compare = (entities: string[]) =>
+    buildModel(parseConfig({ mode: "compare", band: "attributes", entities }), states, "en-US");
+  const m = compare(["sensor.lab", "sensor.cell"]);
+  assert.deepEqual(
+    m.readings.map((r) => r.scale),
+    [
+      { min: 2000, max: 4000 },
+      { min: 2000, max: 4000 },
+    ],
+  );
+  assert.deepEqual(m.readings[1].band, { min: 2500, max: 3500 });
+  assert.equal(m.readings[1].status?.label, "High");
+  assert.equal(m.tone, "bad");
+  // The first entity that has a band supplies it, wherever it is in the list.
+  assert.deepEqual(compare(["sensor.cell", "sensor.lab"]).readings[0].band, {
+    min: 2500,
+    max: 3500,
+  });
+});
+
+test("a row's map and tones match only the states they list", () => {
+  // `constructor` and `toString` are on every object; a lookup must not find them.
+  for (const state of ["constructor", "toString", "__proto__"]) {
+    const states: Record<string, HaState> = { "sensor.a": st("1"), "sensor.odd": st(state) };
+    const m = buildModel(
+      parseConfig({
+        entity: "sensor.a",
+        rows: [{ entity: "sensor.odd", name: "Odd", map: { on: "On" }, tones: { on: "warn" } }],
+      }),
+      states,
+      "en-US",
+    );
+    assert.equal(typeof m.rows[0].text, "string", state);
+    assert.equal(m.rows[0].tone, "neutral", state);
+    assert.equal(m.rows[0].symbol, "", state);
+  }
+});
+
+test("a name or a label is placed as written, whatever characters it holds", () => {
+  const states: Record<string, HaState> = { "sensor.a": st("10"), "sensor.b": st("14") };
+  // `$&` and `$'` mean something to String.replace; in a name they are just text.
+  const name = "Cost $& more $' x";
+  const compare = buildModel(
+    parseConfig({
+      mode: "compare",
+      entities: [{ entity: "sensor.a", name }, "sensor.b"],
+    }),
+    states,
+    "en-US",
+  );
+  assert.equal(compare.deltas[1], `+4 vs ${name}`);
+
+  const group = buildModel(
+    parseConfig({
+      mode: "ring",
+      band: { min: 0, max: 5 },
+      entities: ["sensor.a", "sensor.b"],
+      labels: { out_of_range: "{n} of {n}" },
+    }),
+    states,
+    "en-US",
+  );
+  assert.equal(group.scope, "2 of 2");
+});
+
+test("a row with a format shows its state or attribute as a date", () => {
+  // Not UTC, as a reader's browser is: the wall clock must not move with the zone.
+  process.env.TZ = "Pacific/Kiritimati";
+  const states: Record<string, HaState> = {
+    ...STATES,
+    "input_datetime.tested": st("2026-11-12 09:21:37", { friendly_name: "Last Water Test" }),
+    "sensor.report": st("ok", { tested: "2026-11-12 09:21:37" }),
+  };
+  const m = buildModel(
+    parseConfig({
+      entity: "sensor.fc",
+      rows: [
+        { entity: "input_datetime.tested", name: "Last lab test", format: "date" },
+        { entity: "input_datetime.tested", format: "datetime" },
+        { entity: "sensor.report", attribute: "tested", format: "date" },
+        { entity: "input_datetime.tested" },
+      ],
+    }),
+    states,
+    "en-US",
+  );
+  assert.deepEqual(m.rows[0], {
+    entity: "input_datetime.tested",
+    name: "Last lab test",
+    text: "Nov 12, 2026",
+    tone: "neutral",
+    symbol: "",
+  });
+  assert.equal(m.rows[1].text.replace(/\s/g, " "), "Nov 12, 2026, 9:21 AM");
+  assert.equal(m.rows[2].text, "Nov 12, 2026");
+  // With no format the state is shown as it always was.
+  assert.equal(m.rows[3].text, "2026-11-12 09:21:37");
+});
+
+test("a row with a format shows what is not a date as it would without one", () => {
+  const m = model({
+    entity: "sensor.fc",
+    rows: [
+      { entity: "sensor.gone", format: "date" },
+      { entity: "sensor.lab", format: "date" },
+      { entity: "sensor.missing", format: "date" },
+      { entity: "binary_sensor.gen", format: "date", map: { off: "Idle" } },
+      { entity: "binary_sensor.gen", attribute: "nothing", format: "date" },
+    ],
+  });
+  assert.equal(m.rows[0].text, "Unavailable");
+  assert.equal(m.rows[1].text, "3,047 ppm");
+  assert.equal(m.rows[2].text, "—");
+  assert.equal(m.rows[3].text, "Idle");
+  assert.equal(m.rows[4].text, "—");
+});
+
+test("zones left off the scale still give the status, and the band is drawn again", () => {
+  const raw: RawConfig = {
+    mode: "compare",
+    min: 2000,
+    max: 4000,
+    band: { min: 2500, max: 3500 },
+    zones: [
+      { to: 3200, tone: "ok", label: "Fine" },
+      { tone: "warn", label: "Salty" },
+    ],
+    entities: ["sensor.lab", "sensor.cell"],
+  };
+  const shown = model(raw);
+  assert.equal(shown.readings[0].zones?.length, 2);
+  assert.equal(shown.readings[1].status?.label, "Salty");
+  assert.equal(shown.legend, false);
+
+  const hidden = model({ ...raw, show_zones: false });
+  assert.equal(hidden.readings[0].zones, undefined);
+  assert.equal(hidden.readings[0].status?.label, "Fine");
+  assert.equal(hidden.readings[1].status?.label, "Salty");
+  assert.deepEqual(hidden.readings[0].band, { min: 2500, max: 3500 });
+  assert.equal(hidden.legend, true);
+});
