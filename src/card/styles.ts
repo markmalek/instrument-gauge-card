@@ -203,10 +203,10 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 [data-tone="bad"] { --gc-tone: var(--gauge-bad); }
 [data-tone="neutral"], [data-tone="info"] { --gc-tone: var(--gauge-ac); }
 [data-tone="off"] { --gc-tone: var(--gauge-off); }
-.gc-status[data-tone="ok"], .gc-row-value[data-tone="ok"] { color: var(--gauge-ok-text); }
-.gc-status[data-tone="warn"], .gc-row-value[data-tone="warn"] { color: var(--gauge-warn-text); }
-.gc-status[data-tone="bad"], .gc-row-value[data-tone="bad"] { color: var(--gauge-bad-text); }
-.gc-status[data-tone="info"], .gc-row-value[data-tone="info"] { color: var(--gauge-hi); }
+.gc-status[data-tone="ok"], .gc-row-value[data-tone="ok"], .gc-foot-row[data-tone="ok"] { color: var(--gauge-ok-text); }
+.gc-status[data-tone="warn"], .gc-row-value[data-tone="warn"], .gc-foot-row[data-tone="warn"] { color: var(--gauge-warn-text); }
+.gc-status[data-tone="bad"], .gc-row-value[data-tone="bad"], .gc-foot-row[data-tone="bad"] { color: var(--gauge-bad-text); }
+.gc-status[data-tone="info"], .gc-row-value[data-tone="info"], .gc-foot-row[data-tone="info"] { color: var(--gauge-hi); }
 .gc-status[data-tone="neutral"], .gc-status[data-tone="off"] { color: var(--gauge-muted); }
 
 /* A part that opens its entity. The outline shows for the keyboard only. */
@@ -304,6 +304,11 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 
 /* footer */
 .gc-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: ${space(2)} ${space(3)}; flex-wrap: wrap; border-top: ${HAIRLINE} solid var(--gauge-hair); padding-top: ${space(3)}; font-size: ${size("s")}; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gauge-faint); }
+/* A row placed in the footer sits at the line's end. */
+.gc-foot-row { margin-inline-start: auto; text-align: end; }
+@media (pointer: coarse) {
+  .gc-foot-row[data-entity] { display: inline-flex; align-items: center; min-height: 44px; }
+}
 .gc-legend { display: inline-flex; align-items: center; gap: ${space(2)}; }
 .gc-legend-swatch { width: 14px; height: 8px; border-radius: 2px; background: ${mix("--gauge-ok", 38)}; }
 

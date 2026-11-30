@@ -297,25 +297,39 @@ function compare(model: GaugeModel, labels: Labels): string {
   );
 }
 
-function rows(list: RowView[], tappable: boolean): string {
+/** A row's value with its zone's word before it: "Low · 1.1 V". */
+const rowText = (r: RowView) => (r.label ? `${r.label} · ${r.text}` : r.text);
+
+function rows(all: RowView[], tappable: boolean): string {
+  const list = all.filter((r) => r.place !== "footer");
   if (!list.length) return "";
   const each = list
     .map(
       (r) =>
-        `<div class="gc-row"${tap(r.entity, esc(`${r.name} ${r.text}`), tappable)}><span class="gc-row-name">${esc(r.name)}</span>` +
-        `<span class="gc-row-value" data-tone="${r.tone}">${symbolSpan(r.symbol)}${esc(r.text)}</span></div>`,
+        `<div class="gc-row"${tap(r.entity, esc(`${r.name} ${rowText(r)}`), tappable)}><span class="gc-row-name">${esc(r.name)}</span>` +
+        `<span class="gc-row-value" data-tone="${r.tone}">${symbolSpan(r.symbol)}${esc(rowText(r))}</span></div>`,
     )
     .join("");
   return `<div class="gc-rows">${each}</div>`;
 }
 
+/** The row placed in the footer: its name and value, or its zone's word in the name's place. */
+function footerRow(model: GaugeModel): string {
+  const r = model.rows.find((row) => row.place === "footer");
+  if (!r) return "";
+  const said = esc(`${r.name} ${rowText(r)}`);
+  const shown = r.label ? rowText(r) : `${r.name} ${r.text}`;
+  return `<span class="gc-foot-row" data-tone="${r.tone}"${tap(r.entity, said, model.tappable)}>${symbolSpan(r.symbol)}${esc(shown)}</span>`;
+}
+
 function footer(model: GaugeModel, labels: Labels): string {
-  if (!model.footer && !model.legend) return "";
+  const row = footerRow(model);
+  if (!model.footer && !model.legend && !row) return "";
   const legend = model.legend
     ? `<span class="gc-legend"><span class="gc-legend-swatch" aria-hidden="true"></span>${esc(labels.target_range)}</span>`
     : "";
   const text = model.footer ? `<span class="gc-foot-text">${esc(model.footer)}</span>` : "";
-  return `<div class="gc-foot">${legend}${text}</div>`;
+  return `<div class="gc-foot">${legend}${text}${row}</div>`;
 }
 
 /** The card's whole HTML. `columns` fixes a ring group's columns; without it they wrap. */

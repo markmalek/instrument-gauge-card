@@ -98,7 +98,8 @@ class InstrumentGaugeCard extends HTMLElement {
   getCardSize() {
     const config = this.#config;
     if (!config) return 4;
-    const rowLines = Math.ceil(config.rows.length / 2);
+    // A row placed in the footer adds no line of its own.
+    const rowLines = Math.ceil(config.rows.filter((r) => r.place !== "footer").length / 2);
     if (config.mode === "semicircle") return 6 + rowLines;
     if (config.mode === "compare") return 5 + rowLines;
     return 2 + 3 * Math.ceil(config.entities.length / RINGS_PER_ROW) + rowLines;

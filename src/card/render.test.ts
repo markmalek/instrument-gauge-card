@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseConfig, type RawConfig } from "./config";
+import { parseConfig, type RawConfig, type RowConfig } from "./config";
 import { buildModel, type HaState } from "./model";
 import { renderCard } from "./render";
 import { DEFAULT_LABELS } from "./status";
@@ -25,6 +25,8 @@ const STATES: Record<string, HaState> = {
   "sensor.two": st("2"),
   "sensor.tiny1": st("0.002"),
   "sensor.tiny2": st("0.003"),
+  "sensor.batt": st("1.1", { unit_of_measurement: "V" }),
+  "sensor.batt_ok": st("1.6", { unit_of_measurement: "V" }),
 };
 const render = (raw: RawConfig) =>
   renderCard(buildModel(parseConfig(raw), STATES, "en-US"), DEFAULT_LABELS);
@@ -366,4 +368,37 @@ test("a reading in an info zone shows the info tone and its symbol", () => {
     /class="gc-status" data-tone="info"><span aria-hidden="true">◇<\/span> Let dry</,
   );
   assert.match(html, /class="gc-seg" data-tone="info" data-on="true"/);
+});
+
+const BATTERY: RowConfig = {
+  entity: "sensor.batt",
+  name: "Battery",
+  decimals: 1,
+  zones: [{ to: 1.1, tone: "warn", label: "Low" }, { tone: "neutral" }],
+};
+
+test("a row writes its zone's symbol and word before its value", () => {
+  const html = render({ entity: "sensor.two", rows: [BATTERY] });
+  assert.match(
+    html,
+    /class="gc-row-value" data-tone="warn"><span aria-hidden="true">◆<\/span> Low · 1\.1 V</,
+  );
+});
+
+test("a row placed in the footer is drawn there and not as a line of its own", () => {
+  const low = render({ entity: "sensor.two", rows: [{ ...BATTERY, place: "footer" }] });
+  assert.ok(!low.includes('class="gc-rows"'));
+  assert.match(
+    low,
+    /class="gc-foot-row" data-tone="warn"[^>]*><span aria-hidden="true">◆<\/span> Low · 1\.1 V</,
+  );
+  assert.match(low, /class="gc-foot-row"[^>]*data-entity="sensor\.batt"/);
+  const fine = render({
+    entity: "sensor.two",
+    footer: "Checked daily",
+    rows: [{ ...BATTERY, entity: "sensor.batt_ok", place: "footer" }, "sensor.cu"],
+  });
+  assert.match(fine, /class="gc-foot-row" data-tone="neutral"[^>]*>Battery 1\.6 V</);
+  assert.match(fine, /class="gc-foot-text">Checked daily</);
+  assert.equal(count(fine, 'class="gc-row"'), 1);
 });

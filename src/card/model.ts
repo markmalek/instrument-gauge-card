@@ -14,6 +14,7 @@ import {
   type Tone,
   worstTone,
   type Zone,
+  type ZoneConfig,
   zoneStatus,
 } from "./status";
 
@@ -52,6 +53,10 @@ export interface RowView {
   text: string;
   tone: Tone;
   symbol: string;
+  /** The word of the zone that holds the row's number, written before its value. */
+  label?: string;
+  /** Set when the row is drawn at the end of the footer line. */
+  place?: "footer";
 }
 
 export interface GaugeModel {
@@ -181,8 +186,11 @@ function rowFor(row: RowConfig, state: HaState | undefined, locale: string | und
   const dated = (value: unknown) =>
     row.format && typeof value === "string" ? formatDate(value, row.format, locale) : null;
   let shown: string;
+  /** The row's number, when what it shows is one. */
+  let amount: number | null = null;
   if (row.attribute) {
     const value = state?.attributes?.[row.attribute];
+    amount = Array.isArray(value) ? null : readingOf(value);
     shown = dated(value) ?? attributeText(value, row, unit, locale);
   } else if (raw === undefined) {
     shown = NO_VALUE;
@@ -190,20 +198,33 @@ function rowFor(row: RowConfig, state: HaState | undefined, locale: string | und
     shown = row.map[raw];
   } else {
     const n = readingOf(raw);
+    amount = n;
     shown =
       dated(raw) ??
       (n === null ? humanize(raw) : withUnit(formatNumber(n, row.decimals, locale), unit));
   }
   // Own keys only: a state named `constructor` must not find the object's own methods.
+  const named = raw !== undefined && row.tones && Object.hasOwn(row.tones, raw);
+  // A state the row's `tones` names keeps that tone; otherwise its zones decide.
+  const zone = !named && amount !== null ? rowZone(amount, row.zones) : undefined;
   const tone: Tone =
-    raw !== undefined && row.tones && Object.hasOwn(row.tones, raw) ? row.tones[raw] : "neutral";
-  return {
+    named && row.tones && raw !== undefined ? row.tones[raw] : (zone?.tone ?? "neutral");
+  const view: RowView = {
     entity: row.entity,
     name: row.name ?? text(state?.attributes?.friendly_name) ?? row.entity,
     text: shown,
     tone,
     symbol: ROW_SYMBOL[tone],
   };
+  if (zone?.label) view.label = zone.label;
+  if (row.place) view.place = row.place;
+  return view;
+}
+
+/** The zone that holds a row's number: the first it does not pass, else the last. */
+function rowZone(value: number, zones: ZoneConfig[] | undefined): ZoneConfig | undefined {
+  if (!zones?.length) return undefined;
+  return zones.find((z) => z.to === undefined || value <= z.to) ?? zones[zones.length - 1];
 }
 
 /**

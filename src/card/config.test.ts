@@ -192,3 +192,34 @@ test("info is a tone a zone and a row may take", () => {
   assert.equal(config.entities[0].zones?.[0].tone, "info");
   assert.equal(config.rows[0].tones?.on, "info");
 });
+
+test("a row's zones take no color, and its place is the footer or nothing", () => {
+  const row = { entity: "s.b" };
+  assert.throws(
+    () => parseConfig({ entity: "s.a", rows: [{ ...row, zones: [{ tone: "ok", color: "red" }] }] }),
+    /a row's zone takes no color/,
+  );
+  assert.throws(
+    () =>
+      parseConfig({
+        entity: "s.a",
+        rows: [
+          { ...row, place: "footer" },
+          { entity: "s.c", place: "footer" },
+        ],
+      }),
+    /only one row may be placed in the footer/,
+  );
+  assert.throws(
+    () => parseConfig({ entity: "s.a", rows: [{ ...row, place: "top" } as never] }),
+    /a row's place must be footer/,
+  );
+  const ok = parseConfig({
+    entity: "s.a",
+    rows: [
+      { ...row, place: "footer", zones: [{ to: 1, tone: "warn", label: "Low" }, { tone: "ok" }] },
+    ],
+  });
+  assert.equal(ok.rows[0].place, "footer");
+  assert.deepEqual(ok.rows[0].zones, [{ tone: "warn", label: "Low", to: 1 }, { tone: "ok" }]);
+});

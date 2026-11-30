@@ -231,3 +231,16 @@ test("color_scheme forces the built-in colors, and auto follows the theme", asyn
   assert.equal(auto.hasAttribute("data-forced"), false);
   auto.remove();
 });
+
+test("a row placed in the footer adds no height for a masonry view", async () => {
+  await import("./element");
+  const size = (raw: Record<string, unknown>) => {
+    const card = document.createElement("instrument-gauge-card") as Card & Sized;
+    card.setConfig(raw);
+    return card.getCardSize();
+  };
+  assert.equal(
+    size({ entity: "sensor.fc", rows: [{ entity: "sensor.a", place: "footer" }] }),
+    size({ entity: "sensor.fc" }),
+  );
+});

@@ -43,6 +43,10 @@ export interface RowConfig {
   tones?: Record<string, Tone>;
   /** Show a state that holds a date as a date, or as a date and time. */
   format?: DateFormat;
+  /** A tone and a word from the row's number: the zone that holds it. No colors. */
+  zones?: ZoneConfig[];
+  /** `footer` draws the row at the end of the footer line, not as a line of its own. */
+  place?: "footer";
 }
 
 /** The YAML as written. */
@@ -208,6 +212,17 @@ function formatOf(value: unknown): DateFormat | undefined {
     : fail(`a row's format must be one of ${DATE_FORMATS.join(", ")}`);
 }
 
+function rowZonesOf(value: unknown): ZoneConfig[] | undefined {
+  const zones = zonesOf(value);
+  if (zones?.some((zone) => zone.color !== undefined)) fail("a row's zone takes no color");
+  return zones;
+}
+
+function placeOf(value: unknown): "footer" | undefined {
+  if (value === undefined || value === null) return undefined;
+  return value === "footer" ? value : fail("a row's place must be footer");
+}
+
 function rowOf(raw: unknown): RowConfig {
   if (typeof raw === "string") return { entity: entityId(raw) };
   if (!isObject(raw)) return fail(`"${JSON.stringify(raw)}" is not an entity id`);
@@ -220,6 +235,8 @@ function rowOf(raw: unknown): RowConfig {
     map: recordOf(raw.map, "a row's map", (v) => String(v)),
     tones: recordOf(raw.tones, "a row's tones", toneOf),
     format: formatOf(raw.format),
+    zones: rowZonesOf(raw.zones),
+    place: placeOf(raw.place),
   });
 }
 
@@ -292,6 +309,10 @@ export function parseConfig(raw: RawConfig | undefined): GaugeConfig {
   }
   const tap = tapOf(raw.tap_action);
   if (raw.rows !== undefined && !Array.isArray(raw.rows)) fail("rows must be a list");
+  const rows = (raw.rows ?? []).map(rowOf);
+  if (rows.filter((row) => row.place === "footer").length > 1) {
+    fail("only one row may be placed in the footer");
+  }
   const showZones = raw.show_zones ?? true;
   if (typeof showZones !== "boolean") fail("show_zones must be true or false");
   const columns = raw.columns;
@@ -304,7 +325,7 @@ export function parseConfig(raw: RawConfig | undefined): GaugeConfig {
     entities,
     name: optionalText(raw.name, "name"),
     scope: optionalText(raw.scope, "scope"),
-    rows: (raw.rows ?? []).map(rowOf),
+    rows,
     near,
     showZones,
     labels: labelsOf(raw.labels),

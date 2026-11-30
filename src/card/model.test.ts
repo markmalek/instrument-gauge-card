@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseConfig, type RawConfig } from "./config";
+import { parseConfig, type RawConfig, type RowConfig } from "./config";
 import { buildModel, type HaState } from "./model";
 
 const st = (state: string, attributes: Record<string, unknown> = {}): HaState => ({
@@ -21,6 +21,8 @@ const STATES: Record<string, HaState> = {
   "sensor.gone": st("unavailable"),
   "binary_sensor.alert": st("on", { alert_messages: ["CELL_TEMP_SCALEBACK"] }),
   "binary_sensor.gen": st("off"),
+  "sensor.batt": st("1.1", { unit_of_measurement: "V" }),
+  "sensor.batt_ok": st("1.6", { unit_of_measurement: "V" }),
 };
 const model = (raw: RawConfig) => buildModel(parseConfig(raw), STATES, "en-US");
 
@@ -286,4 +288,49 @@ test("zones left off the scale still give the status, and the band is drawn agai
   assert.equal(hidden.readings[1].status?.label, "Salty");
   assert.deepEqual(hidden.readings[0].band, { min: 2500, max: 3500 });
   assert.equal(hidden.legend, true);
+});
+
+const BATTERY: RowConfig = {
+  entity: "sensor.batt",
+  name: "Battery",
+  decimals: 1,
+  zones: [{ to: 1.1, tone: "warn", label: "Low" }, { tone: "neutral" }],
+};
+
+test("a row takes its tone and word from the zone that holds its value", () => {
+  assert.deepEqual(model({ entity: "sensor.ph", rows: [BATTERY] }).rows[0], {
+    entity: "sensor.batt",
+    name: "Battery",
+    text: "1.1 V",
+    tone: "warn",
+    symbol: "◆",
+    label: "Low",
+  });
+});
+
+test("a row past its last edge is in the last zone, which may have no word", () => {
+  const row = model({ entity: "sensor.ph", rows: [{ ...BATTERY, entity: "sensor.batt_ok" }] })
+    .rows[0];
+  assert.equal(row.tone, "neutral");
+  assert.equal(row.label, undefined);
+  assert.equal(row.text, "1.6 V");
+});
+
+test("a row whose state is not a number ignores its zones", () => {
+  const row = model({ entity: "sensor.ph", rows: [{ ...BATTERY, entity: "sensor.gone" }] }).rows[0];
+  assert.equal(row.tone, "neutral");
+  assert.equal(row.label, undefined);
+  assert.equal(row.text, "Unavailable");
+});
+
+test("a row's tones win over its zones for a state they name", () => {
+  const row = model({ entity: "sensor.ph", rows: [{ ...BATTERY, tones: { "1.1": "bad" } }] })
+    .rows[0];
+  assert.equal(row.tone, "bad");
+  assert.equal(row.label, undefined);
+});
+
+test("a row placed in the footer says so", () => {
+  const m = model({ entity: "sensor.ph", rows: [{ ...BATTERY, place: "footer" }] });
+  assert.equal(m.rows[0].place, "footer");
 });
