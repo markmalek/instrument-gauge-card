@@ -183,8 +183,10 @@ export const PLACEHOLDER_PAGES = [
   "https://three.invalid/e/f/",
 ] as const;
 
-/** An address as a browser reads it, against a page or alone; null when it cannot. */
-function read(address: string, page?: string): URL | null {
+const PLACEHOLDER_ORIGINS = PLACEHOLDER_PAGES.map((page) => new URL(page).origin);
+
+/** An address as a browser reads it on a page; null when it cannot be read. */
+function read(address: string, page: string): URL | null {
   try {
     return new URL(address, page);
   } catch {
@@ -194,22 +196,35 @@ function read(address: string, page?: string): URL | null {
 
 /**
  * Whether text may be a picture's address: a path on the dashboard's own site, or an
- * https address. Anything else is not: the card loads a picture from nowhere a config
- * did not plainly name.
+ * address written with `https://`. Anything else is not: the card loads a picture from
+ * nowhere a config did not plainly name.
  *
  * The address is read the way a browser reads it, not matched against a pattern. A
  * browser drops tabs and line breaks and takes a backslash for a slash, so `/\host/x`
  * and a tab inside `java script:` are not what they look like: only the browser's own
  * reading says where a picture would be fetched from.
+ *
+ * And it must mean one thing on every page. `https:host/x`, with no slashes, is another
+ * site on an http page and a path on an https one: the same config would show two
+ * different pictures, depending on how the dashboard was reached.
  */
 export function isPictureAddress(text: string): boolean {
-  if (text.trim() === "") return false;
-  // An address that stands alone names its own scheme: only https is taken.
-  const alone = read(text);
-  if (alone) return alone.protocol === "https:";
-  // Any other is read against a page, and must stay on that page's site whichever
-  // page it is.
-  return PLACEHOLDER_PAGES.every((page) => read(text, page)?.origin === new URL(page).origin);
+  const address = text.trim();
+  if (address === "") return false;
+  const loads: URL[] = [];
+  for (const page of PLACEHOLDER_PAGES) {
+    const loaded = read(text, page);
+    // An address a browser cannot read on some page is no address.
+    if (!loaded) return false;
+    loads.push(loaded);
+  }
+  // A path: on every page it stays on that page's own site.
+  if (loads.every((loaded, i) => loaded.origin === PLACEHOLDER_ORIGINS[i])) return true;
+  // Or an https address, written as one, that is the very same address from every page.
+  return (
+    /^https:\/\//i.test(address) &&
+    loads.every((loaded) => loaded.protocol === "https:" && loaded.href === loads[0].href)
+  );
 }
 
 /** Text made safe to place in HTML, as content or inside a quoted attribute. */

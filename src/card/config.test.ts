@@ -424,3 +424,48 @@ test("a picture address that names a site is refused whichever site it names", (
     }
   }
 });
+
+test("https without its two slashes is refused: it means two things", () => {
+  // `https:host/p.jpg` is another site on an http dashboard and a path on an https one.
+  for (const address of ["https:example.com/p.jpg", "https:/example.com/p.jpg", "https:p.png"]) {
+    assert.throws(
+      () => parseConfig({ entity: "s.a", picture: address }),
+      /picture.image must be a path or an https address/,
+      address,
+    );
+    assert.throws(
+      () => parseConfig({ entity: "s.a", picture: { image: address } }),
+      /picture.image must be a path or an https address/,
+      address,
+    );
+    assert.throws(
+      () =>
+        parseConfig({
+          entity: "s.a",
+          picture: { image: "/local/p.jpg", rules: [{ image: address, tone: "bad" }] },
+        }),
+      /a picture rule's image must be a path or an https address/,
+      address,
+    );
+  }
+  // A path and an address written with https:// pass, in any letter case.
+  const picture = parseConfig({
+    entity: "s.a",
+    picture: {
+      image: "HTTPS://example.com/p.jpg",
+      rules: [
+        { image: "https://example.com/dry.jpg", tone: "bad" },
+        { image: "/local/night.jpg", entity: "sun.sun", state: "below_horizon" },
+      ],
+    },
+  }).picture;
+  assert.equal(picture?.image, "HTTPS://example.com/p.jpg");
+  assert.deepEqual(
+    picture?.rules.map((rule) => rule.image),
+    ["https://example.com/dry.jpg", "/local/night.jpg"],
+  );
+  assert.equal(
+    parseConfig({ entity: "s.a", picture: "/local/p.jpg" }).picture?.image,
+    "/local/p.jpg",
+  );
+});

@@ -172,6 +172,14 @@ test("a picture address is a path or an https address, and nothing else", () => 
     // A scheme that leans on the page's own: a path on an http page, nothing on https.
     "http:",
     "http:?x",
+    // https without its two slashes: another site on an http page, a path on an https one.
+    "https:example.com/p.jpg",
+    "https:/example.com/p.jpg",
+    "https:p.png",
+    "HTTPS:example.com/p.jpg",
+    // Not written as https://, though a browser would read it so.
+    "https:\\\\example.com/p.jpg",
+    "ht\ttps://example.com/p.jpg",
   ]) {
     assert.equal(isPictureAddress(bad), false, bad);
   }
@@ -237,6 +245,39 @@ test("an accepted picture address follows whatever site the dashboard is on, or 
   }
 });
 
+test("an accepted picture address means one thing however the dashboard is reached", () => {
+  // The same dashboard over http and over https. An address must not be a picture on
+  // another site from one and a path on the dashboard from the other.
+  const reached = ["http://home.example:8123/plants/0", "https://home.example/plants/0"];
+  const where = (address: string) =>
+    reached.map((page) => {
+      const loaded = new URL(address, page);
+      return loaded.origin === new URL(page).origin ? "own site" : loaded.href;
+    });
+  for (const address of [
+    "/local/p.jpg",
+    "assets/p.png",
+    "https://example.com/p.jpg",
+    " https://example.com/p.jpg ",
+    "HTTPS://EXAMPLE.com/p.jpg",
+    "https:example.com/p.jpg",
+    "https:/example.com/p.jpg",
+    "https:p.png",
+    "https:",
+  ]) {
+    if (!isPictureAddress(address)) continue;
+    const [overHttp, overHttps] = where(address);
+    assert.equal(overHttp, overHttps, address);
+  }
+  for (const ok of [
+    "https://example.com/p.jpg",
+    " https://example.com/p.jpg ",
+    "HTTPS://EXAMPLE.com/p.jpg",
+  ]) {
+    assert.equal(isPictureAddress(ok), true, ok);
+  }
+});
+
 test("no address built from awkward pieces gets past the check to another site", () => {
   // Every address of up to four of these pieces. Whatever is accepted must, on each of
   // these dashboards, load from the dashboard's own site or over https.
@@ -279,6 +320,14 @@ test("no address built from awkward pieces gets past the check to another site",
         assert.fail(`${JSON.stringify(address)} would load ${loaded.href} on ${dashboard}`);
       }
     });
+    // And it means one thing everywhere: a path on each dashboard's own site, or the
+    // very same https address from all of them.
+    const loads = dashboards.map((dashboard) => new URL(address, dashboard));
+    const path = loads.every((loaded, i) => loaded.origin === origins[i]);
+    const same = loads.every((loaded) => loaded.href === loads[0].href);
+    if (!path && !same) {
+      assert.fail(`${JSON.stringify(address)} loads ${loads.map((l) => l.href).join(" or ")}`);
+    }
   };
   const build = (address: string, depth: number) => {
     if (address) check(address);
