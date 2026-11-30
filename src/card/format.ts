@@ -165,25 +165,40 @@ export function isPlainColor(color: string): boolean {
   return /^[#a-zA-Z0-9(),.%\s-]+$/.test(color) && !/url\s*\(/i.test(color);
 }
 
-/** Whether text holds a tab, a line break or another character below a space. */
-const hasControl = (text: string) => [...text].some((ch) => ch.charCodeAt(0) < 0x20);
+/**
+ * A page that is nobody's, served over plain http: what an address with no scheme is
+ * read against. Plain http is the case that matters, since there an address that
+ * leaves the site also leaves https.
+ */
+const PAGE = "http://page.invalid/a/b/";
+const PAGE_ORIGIN = new URL(PAGE).origin;
+
+/** An address as a browser reads it, against a page or alone; null when it cannot. */
+function read(address: string, page?: string): URL | null {
+  try {
+    return new URL(address, page);
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Whether text may be a picture's address: a path, on this site or relative to the
- * page, or an https address. Anything with another scheme (`http:`, `data:`,
- * `javascript:`) is not: the card loads a picture from nowhere a config did not plainly
- * name.
+ * Whether text may be a picture's address: a path on the dashboard's own site, or an
+ * https address. Anything else is not: the card loads a picture from nowhere a config
+ * did not plainly name.
+ *
+ * The address is read the way a browser reads it, not matched against a pattern. A
+ * browser drops tabs and line breaks and takes a backslash for a slash, so `/\host/x`
+ * and a tab inside `java script:` are not what they look like: only the browser's own
+ * reading says where a picture would be fetched from.
  */
 export function isPictureAddress(text: string): boolean {
-  const address = text.trim();
-  // A browser drops tabs, line breaks and control characters from an address, so what
-  // is checked here would not be what is fetched.
-  if (address === "" || hasControl(text)) return false;
-  if (/^https:\/\//i.test(address)) return true;
-  // `//host/file` names another site with no scheme: it would follow the page's own.
-  if (address.startsWith("//")) return false;
-  // A scheme is letters before the first colon.
-  return !/^[a-z][a-z0-9+.-]*:/i.test(address);
+  if (text.trim() === "") return false;
+  // An address that stands alone names its own scheme: only https is taken.
+  const alone = read(text);
+  if (alone) return alone.protocol === "https:";
+  // Any other is read against the page it is on, and must stay on that page's site.
+  return read(text, PAGE)?.origin === PAGE_ORIGIN;
 }
 
 /** Text made safe to place in HTML, as content or inside a quoted attribute. */

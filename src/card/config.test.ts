@@ -349,3 +349,35 @@ test("a rule's tone written as a bare off is the tone off", () => {
   assert.deepEqual(tones([false, "bad"]), ["off", "bad"]);
   assert.throws(() => tones(true), /tone must be one of/);
 });
+
+test("a picture address that a browser reads as another site is refused, in a rule too", () => {
+  // A backslash is a slash to a browser: `/\\host` is `//host`, another site with no
+  // scheme, which on an http dashboard is fetched over http.
+  const sneaky = "/\\x.test/p.png";
+  assert.throws(
+    () => parseConfig({ entity: "s.a", picture: sneaky }),
+    /picture.image must be a path or an https address/,
+  );
+  assert.throws(
+    () => parseConfig({ entity: "s.a", picture: { image: sneaky } }),
+    /picture.image must be a path or an https address/,
+  );
+  assert.throws(
+    () =>
+      parseConfig({
+        entity: "s.a",
+        picture: { image: "/local/p.jpg", rules: [{ image: sneaky, tone: "bad" }] },
+      }),
+    /a picture rule's image must be a path or an https address/,
+  );
+  // A path on the dashboard's own site and an explicit https address still pass.
+  const ok = parseConfig({
+    entity: "s.a",
+    picture: {
+      image: "/local/p.jpg",
+      rules: [{ image: "https://example.com/dry.jpg", tone: "bad" }],
+    },
+  }).picture;
+  assert.equal(ok?.image, "/local/p.jpg");
+  assert.equal(ok?.rules[0].image, "https://example.com/dry.jpg");
+});

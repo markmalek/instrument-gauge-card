@@ -160,7 +160,52 @@ test("a picture address is a path or an https address, and nothing else", () => 
     "java\tscript:alert(1)",
     "ht\ntp://x.test/p.png",
     "\u0001javascript:alert(1)",
+    // A browser reads a backslash as a slash, so each of these is `//x.test` again.
+    "/\\x.test/p.png",
+    "\\\\x.test/p.png",
+    "\\/x.test/p.png",
+    " //x.test/p.png",
+    "/\t/x.test/p.png",
+    // A scheme and nothing a browser can load.
+    "https://",
   ]) {
     assert.equal(isPictureAddress(bad), false, bad);
+  }
+});
+
+test("an accepted picture address stays on the dashboard's own site, or is https", () => {
+  // Whatever the check lets through, a browser must load from the page's own site or
+  // over https: here the page is a dashboard served over plain http.
+  const page = "http://ha.test:8123/lovelace/0";
+  for (const address of [
+    "/local/p.jpg",
+    "assets/p.png",
+    "../p.webp",
+    "local\\p.png",
+    "/local/my plant.jpg",
+    "/api/image_proxy/image.x?token=a:b",
+    "https://example.com/p.jpg",
+    "HTTPS://example.com/p.jpg",
+    "/\\x.test/p.png",
+    "\\\\x.test/p.png",
+    "//x.test/p.png",
+    "http://x.test/p.png",
+    "x.test:80/p.png",
+  ]) {
+    if (!isPictureAddress(address)) continue;
+    const loaded = new URL(address, page);
+    assert.ok(
+      loaded.origin === "http://ha.test:8123" || loaded.protocol === "https:",
+      `${address} would load ${loaded.href}`,
+    );
+  }
+  // The ordinary ones are still accepted.
+  for (const ok of [
+    "/local/p.jpg",
+    "assets/p.png",
+    "/local/my plant.jpg",
+    "HTTPS://example.com/p.jpg",
+  ]) {
+    assert.equal(isPictureAddress(ok), true, ok);
   }
 });
