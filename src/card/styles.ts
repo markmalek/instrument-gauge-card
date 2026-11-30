@@ -243,7 +243,7 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 /* The name line under a picture, in the header's place. A long name wraps before the
    value is pushed off the line. */
 .gc-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: ${space(1)} ${space(3)}; min-width: 0; }
-.gc-title-name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--gauge-sans); font-size: ${size("l")}; font-weight: 600; line-height: 1.3; color: var(--gauge-strong); }
+.gc-title-name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-family: var(--gauge-sans); font-size: ${size("l")}; font-weight: 600; line-height: 1.3; color: var(--gauge-strong); }
 .gc-title-scope { font-family: var(--gauge-sans); font-size: ${size("s")}; color: var(--gauge-soft); }
 .gc-title-value { flex: none; display: inline-flex; align-items: baseline; gap: ${space(2)} ${space(3)}; margin-inline-start: auto; }
 .gc-title .gc-value { font-size: ${size("3xl")}; }

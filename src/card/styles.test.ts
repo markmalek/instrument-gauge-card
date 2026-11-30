@@ -242,3 +242,10 @@ test("a footer row under a finger keeps the space between its symbol and its wor
   // As a flex box, for its height, it would drop the space after the symbol: a gap holds it.
   assert.match(rules, /\.gc-foot-row\[data-entity\] \{[^}]*display: inline-flex;[^}]*gap: 1ch;/);
 });
+
+test("under a picture the scope follows the name, and the value keeps to the line's end", () => {
+  const rules = STYLES.split("/* card */")[1];
+  // A name that grew to fill the line would push the scope to the far side.
+  assert.match(rules, /\.gc-title-name \{ flex: 0 1 auto;/);
+  assert.match(rules, /\.gc-title-value \{[^}]*margin-inline-start: auto;/);
+});
