@@ -181,3 +181,22 @@ test("a zone keeps the color the config gave it, and has none otherwise", () => 
   assert.equal(zones[0].color, "#2dd4bf");
   assert.equal("color" in zones[1], false);
 });
+
+const PLANT_ZONES = resolveZones(
+  [
+    { to: 30, tone: "bad", label: "Needs water" },
+    { to: 60, tone: "ok", label: "Ideal" },
+    { tone: "info", label: "Let dry" },
+  ],
+  { min: 0, max: 100 },
+);
+
+test("an info zone has its own symbol", () => {
+  assert.deepEqual(zoneStatus(70, PLANT_ZONES), { tone: "info", symbol: "◇", label: "Let dry" });
+});
+
+test("info ranks above ok and below a sensor with no reading", () => {
+  assert.equal(worstTone(["ok", "info"]), "info");
+  assert.equal(worstTone(["info", "off"]), "off");
+  assert.equal(worstTone(["info", "warn"]), "warn");
+});

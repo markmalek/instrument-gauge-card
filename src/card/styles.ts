@@ -201,11 +201,12 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 [data-tone="ok"] { --gc-tone: var(--gauge-ok); }
 [data-tone="warn"] { --gc-tone: var(--gauge-warn); }
 [data-tone="bad"] { --gc-tone: var(--gauge-bad); }
-[data-tone="neutral"] { --gc-tone: var(--gauge-ac); }
+[data-tone="neutral"], [data-tone="info"] { --gc-tone: var(--gauge-ac); }
 [data-tone="off"] { --gc-tone: var(--gauge-off); }
 .gc-status[data-tone="ok"], .gc-row-value[data-tone="ok"] { color: var(--gauge-ok-text); }
 .gc-status[data-tone="warn"], .gc-row-value[data-tone="warn"] { color: var(--gauge-warn-text); }
 .gc-status[data-tone="bad"], .gc-row-value[data-tone="bad"] { color: var(--gauge-bad-text); }
+.gc-status[data-tone="info"], .gc-row-value[data-tone="info"] { color: var(--gauge-hi); }
 .gc-status[data-tone="neutral"], .gc-status[data-tone="off"] { color: var(--gauge-muted); }
 
 /* A part that opens its entity. The outline shows for the keyboard only. */

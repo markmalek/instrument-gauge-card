@@ -89,7 +89,7 @@ export interface GaugeConfig {
 }
 
 const MODES: Mode[] = ["semicircle", "ring", "compare"];
-const TONES: Tone[] = ["ok", "warn", "bad", "neutral"];
+const TONES: Tone[] = ["ok", "warn", "bad", "info", "neutral"];
 const COLOR_SCHEMES: ColorScheme[] = ["auto", "dark", "light"];
 const TAP_ACTIONS: TapAction[] = ["more-info", "none"];
 const MAX_ENTITIES: Record<Mode, number> = { semicircle: 1, ring: 12, compare: 4 };

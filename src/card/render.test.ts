@@ -349,3 +349,21 @@ test("a sensor with no reading is marked, so the card can gray it", () => {
   // The header's dot is gray too, not the color of a healthy card.
   assert.match(html, /<div class="gc" data-mode="ring" data-tone="off">/);
 });
+
+test("a reading in an info zone shows the info tone and its symbol", () => {
+  const html = render({
+    mode: "semicircle",
+    entity: "sensor.two",
+    min: 0,
+    max: 3,
+    zones: [
+      { to: 1, tone: "ok", label: "Fine" },
+      { tone: "info", label: "Let dry" },
+    ],
+  });
+  assert.match(
+    html,
+    /class="gc-status" data-tone="info"><span aria-hidden="true">◇<\/span> Let dry</,
+  );
+  assert.match(html, /class="gc-seg" data-tone="info" data-on="true"/);
+});

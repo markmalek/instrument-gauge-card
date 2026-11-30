@@ -182,3 +182,13 @@ test("tap_action is more-info unless the config says none", () => {
     assert.throws(() => tap(bad), /tap_action must be \{ action: more-info \| none \}/);
   }
 });
+
+test("info is a tone a zone and a row may take", () => {
+  const config = parseConfig({
+    entity: "s.a",
+    zones: [{ tone: "info" }],
+    rows: [{ entity: "s.b", tones: { on: "info" } }],
+  });
+  assert.equal(config.entities[0].zones?.[0].tone, "info");
+  assert.equal(config.rows[0].tones?.on, "info");
+});

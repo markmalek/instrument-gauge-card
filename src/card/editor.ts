@@ -34,7 +34,13 @@ const options = (pairs: Record<string, string>) => ({
   },
 });
 
-const TONE = options({ ok: "Good", warn: "Warning", bad: "Bad", neutral: "Neutral" });
+const TONE = options({
+  ok: "Good",
+  warn: "Warning",
+  bad: "Bad",
+  info: "Worth knowing",
+  neutral: "Neutral",
+});
 
 /** Fields side by side, written straight into the config (no key of their own). */
 const row = (...schema: FormSchema[]): FormSchema => ({

@@ -4,7 +4,7 @@
 import type { Band, Scale } from "./scale";
 
 /** A tone a config may give a zone or a row. */
-export type Tone = "ok" | "warn" | "bad" | "neutral";
+export type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
 /** A tone the card may show: a config's, or `off` for a sensor with no reading. */
 export type ShownTone = Tone | "off";
 
@@ -68,7 +68,15 @@ export interface Status {
   label: string;
 }
 
-const SYMBOL = { ok: "●", warn: "◆", low: "▼", high: "▲", other: "■", off: "○" } as const;
+const SYMBOL = {
+  ok: "●",
+  warn: "◆",
+  info: "◇",
+  low: "▼",
+  high: "▲",
+  other: "■",
+  off: "○",
+} as const;
 
 /** The status of a sensor that is missing or whose state is not a number. */
 export const offStatus = (label: string): Status => ({ tone: "off", symbol: SYMBOL.off, label });
@@ -154,6 +162,7 @@ function symbolFor(zones: Zone[], i: number): string {
   const tone = zones[i].tone;
   if (tone === "ok") return SYMBOL.ok;
   if (tone === "warn") return SYMBOL.warn;
+  if (tone === "info") return SYMBOL.info;
   if (tone === "neutral") return "";
   // A bad zone points down below every good zone and up above every one.
   const ok = zones.flatMap((z, k) => (z.tone === "ok" ? [k] : []));
@@ -163,11 +172,18 @@ function symbolFor(zones: Zone[], i: number): string {
   return SYMBOL.other;
 }
 
-const RANK: Record<ShownTone, number> = { neutral: 0, ok: 1, off: 2, warn: 3, bad: 4 };
+const RANK: Record<ShownTone, number> = {
+  neutral: 0,
+  ok: 1,
+  info: 2,
+  off: 3,
+  warn: 4,
+  bad: 5,
+};
 
 /**
- * The tone a card shows for all its readings: bad over warn over off over ok over
- * neutral. A sensor with no reading outranks the ones that are fine, so the card does
+ * The tone a card shows for all its readings: bad over warn over off over info over ok
+ * over neutral. A sensor with no reading outranks the ones that are fine, so the card does
  * not look healthy while part of it is blank.
  */
 export function worstTone(tones: ShownTone[]): ShownTone {

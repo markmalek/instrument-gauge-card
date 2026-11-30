@@ -75,7 +75,13 @@ export interface GaugeModel {
 
 const NO_VALUE = "—";
 const DEFAULT_SCALE: Scale = { min: 0, max: 100 };
-const ROW_SYMBOL: Record<Tone, string> = { ok: "●", warn: "◆", bad: "■", neutral: "" };
+const ROW_SYMBOL: Record<Tone, string> = {
+  ok: "●",
+  warn: "◆",
+  bad: "■",
+  info: "◇",
+  neutral: "",
+};
 
 const text = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
