@@ -22,6 +22,7 @@ const STATES: Record<string, HaState> = {
   "binary_sensor.alert": st("on", { alert_messages: ["CELL_TEMP_SCALEBACK"] }),
   "binary_sensor.gen": st("off"),
   "sensor.batt": st("1.1", { unit_of_measurement: "V" }),
+  "sensor.soil": st("37", { unit_of_measurement: "%", friendly_name: "Monstera" }),
   "sensor.batt_ok": st("1.6", { unit_of_measurement: "V" }),
 };
 const model = (raw: RawConfig) => buildModel(parseConfig(raw), STATES, "en-US");
@@ -333,4 +334,51 @@ test("a row's tones win over its zones for a state they name", () => {
 test("a row placed in the footer says so", () => {
   const m = model({ entity: "sensor.ph", rows: [{ ...BATTERY, place: "footer" }] });
   assert.equal(m.rows[0].place, "footer");
+});
+
+const PLANT_ZONES: RawConfig["zones"] = [
+  { to: 30, tone: "bad", label: "Needs water" },
+  { to: 60, tone: "ok", label: "Ideal" },
+  { tone: "info", label: "Let dry" },
+];
+
+test("{target} in the footer is the first reading's target, with its unit", () => {
+  const footer = (extra: RawConfig) =>
+    model({ entity: "sensor.soil", footer: "Ideal {target}", ...extra }).footer;
+  assert.equal(footer({ min: 0, max: 100, zones: PLANT_ZONES }), "Ideal 30 – 60 %");
+  assert.equal(footer({ band: { min: 18, max: 28 } }), "Ideal 18 – 28 %");
+  // Zones win over a band, as everywhere on the card.
+  assert.equal(
+    footer({ band: { min: 18, max: 28 }, min: 0, max: 100, zones: PLANT_ZONES }),
+    "Ideal 30 – 60 %",
+  );
+  // The zones still give the target when they are not drawn.
+  assert.equal(
+    footer({ min: 0, max: 100, zones: PLANT_ZONES, show_zones: false }),
+    "Ideal 30 – 60 %",
+  );
+  // Several good zones: from the first one's start to the last one's end.
+  assert.equal(
+    footer({
+      min: 0,
+      max: 100,
+      zones: [
+        { to: 20, tone: "bad" },
+        { to: 40, tone: "ok" },
+        { to: 50, tone: "warn" },
+        { to: 70, tone: "ok" },
+        { tone: "bad" },
+      ],
+    }),
+    "Ideal 20 – 70 %",
+  );
+  assert.equal(footer({}), "Ideal");
+  assert.equal(footer({ zones: [{ tone: "bad" }] }), "Ideal");
+});
+
+test("a footer with no {target} is written as it is", () => {
+  assert.equal(
+    model({ entity: "sensor.soil", footer: "Refilled {n} times" }).footer,
+    "Refilled {n} times",
+  );
 });

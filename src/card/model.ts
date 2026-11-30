@@ -2,7 +2,7 @@
 // knows about HTML: render.ts draws the model.
 
 import type { EntityConfig, GaugeConfig, Mode, RowConfig } from "./config";
-import { formatDate, formatNumber, formatSigned, humanize, readingOf } from "./format";
+import { formatDate, formatNumber, formatSigned, formatTick, humanize, readingOf } from "./format";
 import { autoScale, type Band, fraction, type Scale } from "./scale";
 import {
   bandStatus,
@@ -234,6 +234,24 @@ function rowZone(value: number, zones: ZoneConfig[] | undefined): ZoneConfig | u
 const fill = (template: string, key: string, value: string) =>
   template.replaceAll(`{${key}}`, () => value);
 
+/**
+ * A reading's target as the footer writes it: "30 – 60 %". With zones it runs from the
+ * start of the first good zone to the end of the last; with a band alone it is the
+ * band. Zones win, drawn or not, as they do for the status. Empty with neither.
+ */
+function targetText(entity: EntityConfig, reading: Reading, locale: string | undefined): string {
+  let range: Band | undefined;
+  if (entity.zones) {
+    const good = resolveZones(entity.zones, reading.scale).filter((z) => z.tone === "ok");
+    if (good.length) range = { min: good[0].from, max: good[good.length - 1].to };
+  } else {
+    range = reading.band;
+  }
+  if (!range) return "";
+  const number = (v: number) => formatTick(v, reading.decimals, locale);
+  return withUnit(`${number(range.min)} – ${number(range.max)}`, reading.unit);
+}
+
 /** A ring group says how many readings are out of range, or else how many are close. */
 function groupScope(readings: Reading[], labels: Labels): string | undefined {
   const bad = readings.filter((r) => r.status?.tone === "bad").length;
@@ -281,7 +299,12 @@ export function buildModel(
     legend: readings.some((r) => r.band !== undefined && r.zones === undefined),
   };
   if (scope) model.scope = scope;
-  if (config.footer) model.footer = config.footer;
+  if (config.footer) {
+    const footer = config.footer.includes("{target}")
+      ? fill(config.footer, "target", targetText(config.entities[0], first, locale)).trim()
+      : config.footer;
+    if (footer) model.footer = footer;
+  }
   if (locale) model.locale = locale;
   return model;
 }
