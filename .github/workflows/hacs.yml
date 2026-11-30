@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   validate:
+    # The template has no release and is where the shared files live, so it skips this.
+    if: github.repository != 'markmalek/instrument-card-template'
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main
