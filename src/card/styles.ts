@@ -285,6 +285,12 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 .gc-band { position: absolute; top: 0; bottom: 0; background: ${mix("--gauge-ok", 30)}; border-inline: 1px solid ${mix("--gauge-ok", 75)}; }
 .gc-marker { position: absolute; top: -7px; width: 3px; height: 22px; margin-left: -1.5px; border-radius: 2px; background: currentColor; box-shadow: 0 0 10px color-mix(in srgb, currentColor 65%, transparent); }
 :host([data-mode="light"]) .gc-marker { box-shadow: none; }
+/* bar: one reading. Its zone is lit and the rest stand back, as on the dial. The marker
+   is the text's color inside a ring of the card's, so it reads on any zone. */
+.gc-solo { display: flex; flex-direction: column; gap: ${space(3)}; min-width: 0; }
+.gc[data-mode="bar"] .gc-bar-zone { background: ${mix("--gc-tone", 26)}; }
+.gc[data-mode="bar"] .gc-bar-zone[data-on="true"] { background: ${mix("--gc-tone", 85)}; }
+.gc-marker.gc-marker-solo { color: var(--gauge-strong); box-shadow: 0 0 0 2px var(--gauge-card); }
 [data-series="1"] { color: var(--gauge-ac-line); }
 [data-series="2"] { color: var(--gauge-series-2); }
 [data-series="3"] { color: var(--gauge-series-3); }

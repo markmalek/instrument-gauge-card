@@ -26,6 +26,8 @@ const STATES: Record<string, HaState> = {
   "sensor.tiny1": st("0.002"),
   "sensor.tiny2": st("0.003"),
   "sensor.batt": st("1.1", { unit_of_measurement: "V" }),
+  "sensor.soil": st("37", { unit_of_measurement: "%", friendly_name: "Monstera" }),
+  "sensor.over": st("120", { unit_of_measurement: "%" }),
   "sensor.batt_ok": st("1.6", { unit_of_measurement: "V" }),
 };
 const render = (raw: RawConfig) =>
@@ -401,4 +403,73 @@ test("a row placed in the footer is drawn there and not as a line of its own", (
   assert.match(fine, /class="gc-foot-row" data-tone="neutral"[^>]*>Battery 1\.6 V</);
   assert.match(fine, /class="gc-foot-text">Checked daily</);
   assert.equal(count(fine, 'class="gc-row"'), 1);
+});
+
+const PLANT_ZONES: RawConfig["zones"] = [
+  { to: 30, tone: "bad", label: "Needs water" },
+  { to: 60, tone: "ok", label: "Ideal" },
+  { tone: "info", label: "Let dry" },
+];
+const PLANT: RawConfig = {
+  mode: "bar",
+  name: "Monstera",
+  entity: "sensor.soil",
+  min: 0,
+  max: 100,
+  zones: PLANT_ZONES,
+};
+
+test("a bar draws one sensor's zones, lights its zone and marks the value", () => {
+  const html = render(PLANT);
+  assert.match(html, /data-mode="bar"/);
+  assert.equal(count(html, 'class="gc-bar-zone"'), 3);
+  assert.match(html, /class="gc-bar-zone" data-tone="ok" data-on="true"/);
+  assert.equal(count(html, 'data-on="true"'), 1);
+  assert.match(html, /class="gc-marker gc-marker-solo" style="left:37\.00%/);
+  assert.ok(!html.includes("gc-panel"));
+  assert.match(html, /class="gc-head"/);
+  assert.match(html, /class="gc-value">37</);
+  assert.match(html, /data-tone="ok"><span aria-hidden="true">●<\/span> Ideal</);
+  for (const edge of ["30", "60"]) assert.ok(html.includes(`>${edge}<`), edge);
+  assert.match(html, /role="img" aria-label="[^"]*Needs water 0 – 30/);
+  assert.match(html, /class="gc-solo" data-entity="sensor\.soil" role="button"/);
+});
+
+test("a value past the scale stops at the end and lights the last zone", () => {
+  const html = render({ ...PLANT, entity: "sensor.over" });
+  assert.match(html, /gc-marker-solo" style="left:100\.00%/);
+  assert.match(html, /class="gc-bar-zone" data-tone="info" data-on="true"/);
+});
+
+test("a bar with no reading draws no marker and lights no zone", () => {
+  const html = render({ ...PLANT, entity: "sensor.gone" });
+  assert.ok(!html.includes("gc-marker"));
+  assert.ok(!html.includes("data-on"));
+  assert.match(html, /data-off="true"/);
+});
+
+test("a bar with a band and no zones writes the target between the ends", () => {
+  const html = render({ mode: "bar", entity: "sensor.soil", band: { min: 30, max: 60 } });
+  assert.match(html, /class="gc-band"/);
+  assert.match(html, /Target 30 – 60/);
+});
+
+test("a bar's marker takes the entity's color", () => {
+  const html = render({
+    ...PLANT,
+    entity: undefined,
+    entities: [{ entity: "sensor.soil", color: "#2dd4bf" }],
+  });
+  assert.match(html, /gc-marker-solo" style="left:37\.00%;color:#2dd4bf"/);
+});
+
+test("a comparison lights no zone: it holds several values", () => {
+  const html = render({
+    mode: "compare",
+    entities: ["sensor.soil", "sensor.over"],
+    min: 0,
+    max: 100,
+    zones: PLANT_ZONES,
+  });
+  assert.ok(!html.includes("data-on"));
 });

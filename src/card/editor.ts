@@ -76,7 +76,12 @@ const ZONES = {
 export const SCHEMA: FormSchema[] = [
   {
     name: "mode",
-    selector: options({ ring: "Ring", semicircle: "Dial", compare: "Comparison bar" }),
+    selector: options({
+      ring: "Ring",
+      semicircle: "Dial",
+      bar: "Bar",
+      compare: "Comparison bar",
+    }),
   },
   { name: "entity", selector: ENTITY },
   {

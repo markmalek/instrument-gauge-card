@@ -86,7 +86,7 @@ test("every option the form offers is one the card knows", () => {
   for (const color_scheme of pick("color_scheme")) {
     assert.doesNotThrow(() => parseConfig({ entity: "s.a", color_scheme } as RawConfig));
   }
-  assert.deepEqual(pick("mode").sort(), ["compare", "ring", "semicircle"]);
+  assert.deepEqual(pick("mode").sort(), ["bar", "compare", "ring", "semicircle"]);
   assert.deepEqual(pick("color_scheme").sort(), ["auto", "dark", "light"]);
 });
 

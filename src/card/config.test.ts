@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseConfig } from "./config";
+import { isWide, parseConfig } from "./config";
 
 test("one entity is a ring with the default words", () => {
   const c = parseConfig({ type: "custom:instrument-gauge-card", entity: "sensor.room_humidity" });
@@ -222,4 +222,16 @@ test("a row's zones take no color, and its place is the footer or nothing", () =
   });
   assert.equal(ok.rows[0].place, "footer");
   assert.deepEqual(ok.rows[0].zones, [{ tone: "warn", label: "Low", to: 1 }, { tone: "ok" }]);
+});
+
+test("a bar shows one entity, at half a section", () => {
+  assert.equal(parseConfig({ mode: "bar", entity: "s.a" }).mode, "bar");
+  assert.throws(
+    () => parseConfig({ mode: "bar", entities: ["s.a", "s.b"] }),
+    /bar card shows at most 1/,
+  );
+  assert.equal(isWide(parseConfig({ mode: "bar", entity: "s.a" })), false);
+  assert.equal(isWide(parseConfig({ mode: "compare", entity: "s.a" })), true);
+  assert.equal(isWide(parseConfig({ entities: ["s.a", "s.b"] })), false);
+  assert.equal(isWide(parseConfig({ entities: ["s.a", "s.b", "s.c"] })), true);
 });

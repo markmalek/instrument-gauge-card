@@ -216,30 +216,74 @@ function edgesOf(zones: Zone[], scale: Reading["scale"]): { value: number; t: nu
 }
 
 /**
- * The zones as bands along the comparison bar, each in its tone's color or its own.
- * Neighbors keep a hair of the track between them. A zone with no room is left out.
+ * The zones as bands along a bar, each in its tone's color or its own. Neighbors keep a
+ * hair of the track between them. A zone with no room is left out. `lit` is the zone
+ * that holds the value on a bar with one reading; a comparison lights none.
  */
-function zoneBands(zones: Zone[], scale: Reading["scale"]): string {
+function zoneBands(zones: Zone[], scale: Reading["scale"], lit = -1): string {
   const bands = zones
     .map((zone, i) => {
       const t0 = fraction(zone.from, scale);
       const t1 = fraction(zone.to, scale);
       if (t1 <= t0) return "";
       const first = i === 0 ? ' data-first="true"' : "";
+      const on = i === lit ? ' data-on="true"' : "";
       const own = zoneColor(zone);
-      return `<div class="gc-bar-zone" data-tone="${zone.tone}"${first} style="left:${percent(t0)};width:${percent(t1 - t0)}${own ? `;${own}` : ""}"></div>`;
+      return `<div class="gc-bar-zone" data-tone="${zone.tone}"${on}${first} style="left:${percent(t0)};width:${percent(t1 - t0)}${own ? `;${own}` : ""}"></div>`;
     })
     .join("");
   return `<div class="gc-bar-zones" aria-hidden="true">${bands}</div>`;
 }
 
-function compare(model: GaugeModel, labels: Labels): string {
-  const first = model.readings[0];
+/**
+ * A bar with what is written under it: the zones or the band, the markers, the ends of
+ * the scale and where each zone ends. `first` gives the scale, the zones and the band;
+ * `said` names the readings for someone who cannot see the bar.
+ */
+function barBlock(
+  first: Reading,
+  markers: string,
+  said: string,
+  labels: Labels,
+  locale: string | undefined,
+  lit = -1,
+): string {
   const { scale, zones } = first;
   // Zones win over a band, here as on a dial.
   const band = zones ? undefined : first.band;
-  const number = (v: number) => formatTick(v, first.decimals, model.locale);
+  const number = (v: number) => formatTick(v, first.decimals, locale);
 
+  let bar = "";
+  if (zones) bar += zoneBands(zones, scale, lit);
+  if (band) {
+    const t0 = fraction(band.min, scale);
+    const t1 = fraction(band.max, scale);
+    bar += `<div class="gc-band" style="left:${percent(t0)};width:${percent(t1 - t0)}"></div>`;
+  }
+  bar += markers;
+
+  const target = band ? `${labels.target} ${number(band.min)} – ${number(band.max)}` : "";
+  // What the bands mean, for a reader who cannot see them: "Dry 0 – 30, Damp 30 – 45".
+  const ranges = (zones ?? [])
+    .filter((z) => z.label && z.to > z.from)
+    .map((z) => `${z.label} ${number(z.from)} – ${number(z.to)}`)
+    .join(", ");
+  const label = esc(
+    [said, `${number(scale.min)} – ${number(scale.max)}`, target, ranges]
+      .filter(Boolean)
+      .join("; "),
+  );
+  // Under the bar: the ends of the scale and, between them, where each zone ends.
+  const edges = edgesOf(zones ?? [], scale)
+    .map((e) => `<span class="gc-edge" style="left:${percent(e.t)}">${esc(number(e.value))}</span>`)
+    .join("");
+  return (
+    `<div class="gc-compare"><div class="gc-bar" role="img" aria-label="${label}">${bar}</div>` +
+    `<div class="gc-ends"><span>${esc(number(scale.min))}</span>${target ? `<span>${esc(target)}</span>` : ""}${edges}<span>${esc(number(scale.max))}</span></div></div>`
+  );
+}
+
+function compare(model: GaugeModel, labels: Labels): string {
   const panels = model.readings
     .map((r, i) => {
       const delta = model.deltas[i];
@@ -258,42 +302,33 @@ function compare(model: GaugeModel, labels: Labels): string {
       );
     })
     .join("");
-
-  let bar = "";
-  if (zones) bar += zoneBands(zones, scale);
-  if (band) {
-    const t0 = fraction(band.min, scale);
-    const t1 = fraction(band.max, scale);
-    bar += `<div class="gc-band" style="left:${percent(t0)};width:${percent(t1 - t0)}"></div>`;
-  }
-  bar += model.readings
+  const markers = model.readings
     .map((r, i) =>
       r.t === null
         ? ""
         : `<div class="gc-marker" data-series="${i + 1}" style="left:${percent(r.t)}${safeColor(r.color)}"></div>`,
     )
     .join("");
-
   const said = model.readings.map((r) => `${r.name} ${r.text}`).join(", ");
-  const target = band ? `${labels.target} ${number(band.min)} – ${number(band.max)}` : "";
-  // What the bands mean, for a reader who cannot see them: "Dry 0 – 30, Damp 30 – 45".
-  const ranges = (zones ?? [])
-    .filter((z) => z.label && z.to > z.from)
-    .map((z) => `${z.label} ${number(z.from)} – ${number(z.to)}`)
-    .join(", ");
-  const label = esc(
-    [said, `${number(scale.min)} – ${number(scale.max)}`, target, ranges]
-      .filter(Boolean)
-      .join("; "),
-  );
-  // Under the bar: the ends of the scale and, between them, where each zone ends.
-  const edges = edgesOf(zones ?? [], scale)
-    .map((e) => `<span class="gc-edge" style="left:${percent(e.t)}">${esc(number(e.value))}</span>`)
-    .join("");
   return (
     `<div class="gc-panels">${panels}</div>` +
-    `<div class="gc-compare"><div class="gc-bar" role="img" aria-label="${label}">${bar}</div>` +
-    `<div class="gc-ends"><span>${esc(number(scale.min))}</span>${target ? `<span>${esc(target)}</span>` : ""}${edges}<span>${esc(number(scale.max))}</span></div></div>`
+    barBlock(model.readings[0], markers, said, labels, model.locale)
+  );
+}
+
+/** One sensor on a bar: its value and status, then the bar with the value's zone lit. */
+function bar(model: GaugeModel, labels: Labels): string {
+  const r = model.readings[0];
+  const lit = r.value !== null && r.zones ? zoneIndex(r.value, r.zones) : -1;
+  const marker =
+    r.t === null
+      ? ""
+      : `<div class="gc-marker gc-marker-solo" style="left:${percent(r.t)}${safeColor(r.color)}"></div>`;
+  const unit = r.unit ? `<span class="gc-unit">${esc(r.unit)}</span>` : "";
+  return (
+    `<div class="gc-solo"${tap(r.entity, spoken(model.label, r), model.tappable)}${off(r)}>` +
+    `<div class="gc-hero-main"><span class="gc-value">${esc(r.text)}</span>${unit}${statusHtml(r.status)}</div>` +
+    `${barBlock(r, marker, `${model.label} ${r.text}`, labels, model.locale, lit)}</div>`
   );
 }
 
@@ -339,7 +374,9 @@ export function renderCard(model: GaugeModel, labels: Labels, columns?: number):
       ? semicircle(model, labels)
       : model.mode === "compare"
         ? compare(model, labels)
-        : rings(model, columns);
+        : model.mode === "bar"
+          ? bar(model, labels)
+          : rings(model, columns);
   return (
     `<div class="gc" data-mode="${model.mode}" data-tone="${model.tone}">` +
     `${header(model)}${body}${rows(model.rows, model.tappable)}${footer(model, labels)}</div>`

@@ -9,7 +9,7 @@ import { DEFAULT_LABELS, type Labels, type Tone, type ZoneConfig } from "./statu
 /** The card's name: its custom element tag and the start of its error messages. */
 export const TAG = "instrument-gauge-card";
 
-export type Mode = "semicircle" | "ring" | "compare";
+export type Mode = "semicircle" | "ring" | "compare" | "bar";
 export type ColorScheme = "auto" | "dark" | "light";
 /** What a tap on a reading does. */
 export type TapAction = "more-info" | "none";
@@ -92,11 +92,19 @@ export interface GaugeConfig {
   tap: TapAction;
 }
 
-const MODES: Mode[] = ["semicircle", "ring", "compare"];
+const MODES: Mode[] = ["semicircle", "ring", "compare", "bar"];
 const TONES: Tone[] = ["ok", "warn", "bad", "info", "neutral"];
 const COLOR_SCHEMES: ColorScheme[] = ["auto", "dark", "light"];
 const TAP_ACTIONS: TapAction[] = ["more-info", "none"];
-const MAX_ENTITIES: Record<Mode, number> = { semicircle: 1, ring: 12, compare: 4 };
+const MAX_ENTITIES: Record<Mode, number> = { semicircle: 1, ring: 12, compare: 4, bar: 1 };
+
+/**
+ * Whether the card wants a whole section's width: a comparison, or a group of more
+ * than two rings. Everything else fits in half of one.
+ */
+export function isWide(config: GaugeConfig): boolean {
+  return config.mode === "compare" || config.entities.length > 2;
+}
 
 const fail = (message: string): never => {
   throw new Error(`${TAG}: ${message}`);

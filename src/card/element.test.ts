@@ -244,3 +244,11 @@ test("a row placed in the footer adds no height for a masonry view", async () =>
     size({ entity: "sensor.fc" }),
   );
 });
+
+test("a bar takes half a section and four rows of a masonry view", async () => {
+  await import("./element");
+  const card = document.createElement("instrument-gauge-card") as Card & Sized;
+  card.setConfig({ mode: "bar", entity: "sensor.a" });
+  assert.deepEqual(card.getGridOptions(), { columns: 6, rows: "auto", min_columns: 6 });
+  assert.equal(card.getCardSize(), 4);
+});

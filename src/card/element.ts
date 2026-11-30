@@ -7,7 +7,7 @@
 
 import { morphInto } from "../shared/morph";
 import { readThemeColors, SchemeWatch } from "../shared/scheme";
-import { type GaugeConfig, parseConfig, type RawConfig, TAG } from "./config";
+import { type GaugeConfig, isWide, parseConfig, type RawConfig, TAG } from "./config";
 import { configForm } from "./editor";
 import { readingOf } from "./format";
 import { buildModel, type HaState } from "./model";
@@ -102,6 +102,7 @@ class InstrumentGaugeCard extends HTMLElement {
     const rowLines = Math.ceil(config.rows.filter((r) => r.place !== "footer").length / 2);
     if (config.mode === "semicircle") return 6 + rowLines;
     if (config.mode === "compare") return 5 + rowLines;
+    if (config.mode === "bar") return 4 + rowLines;
     return 2 + 3 * Math.ceil(config.entities.length / RINGS_PER_ROW) + rowLines;
   }
 
@@ -113,7 +114,7 @@ class InstrumentGaugeCard extends HTMLElement {
    */
   getGridOptions() {
     const config = this.#config;
-    const wide = config?.mode === "compare" || (config?.entities.length ?? 1) > 2;
+    const wide = config ? isWide(config) : false;
     return { columns: wide ? 12 : 6, rows: "auto", min_columns: 6 };
   }
 
