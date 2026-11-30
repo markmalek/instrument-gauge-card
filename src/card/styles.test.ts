@@ -193,3 +193,34 @@ test("a sensor with no reading is gray", () => {
   assert.match(rules, /\[data-tone="off"\] \{ --gc-tone: var\(--gauge-off\); \}/);
   assert.match(rules, /\[data-off\] \.gc-value \{ color: var\(--gauge-muted\); \}/);
 });
+
+test("a picture's pill is solid and takes its tone's text color", () => {
+  const rules = STYLES.split("/* card */")[1];
+  // It floats on a picture, so it is the card's own color, never a see-through wash.
+  assert.match(rules, /\.gc-pill \{[^}]*background: var\(--gauge-card\);/);
+  for (const [tone, color] of [
+    ["ok", "ok-text"],
+    ["warn", "warn-text"],
+    ["bad", "bad-text"],
+    ["info", "hi"],
+  ]) {
+    assert.match(
+      rules,
+      new RegExp(
+        `\\.gc-pill\\[data-tone="${tone}"\\][^{]*\\{ color: var\\(--gauge-${color}\\); \\}`,
+      ),
+      tone,
+    );
+  }
+});
+
+test("pictures fade, and not for a reader who asks for less motion", () => {
+  const rules = STYLES.split("/* card */")[1];
+  assert.match(rules, /\.gc-img \{[^}]*opacity: 0;[^}]*transition: opacity 0\.4s/);
+  assert.match(rules, /\.gc-img\[data-front\] \{ opacity: 1; \}/);
+  assert.match(
+    rules,
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.gc-img \{ transition: none; \}/,
+  );
+  assert.match(rules, /\.gc-img\[data-fit="contain"\] \{ object-fit: contain; \}/);
+});

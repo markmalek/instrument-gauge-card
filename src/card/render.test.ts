@@ -473,3 +473,130 @@ test("a comparison lights no zone: it holds several values", () => {
   });
   assert.ok(!html.includes("data-on"));
 });
+
+const WITH: RawConfig = { ...PLANT, picture: "/local/p.jpg" };
+
+test("a bar with a picture is the picture, the pill, the name line and the bar", () => {
+  const html = render(WITH);
+  assert.match(html, /class="gc" data-mode="bar" data-tone="ok" data-picture="true"/);
+  assert.match(
+    html,
+    /<img class="gc-img gc-img-a" data-fit="cover" data-front="true" src="\/local\/p\.jpg" alt="">/,
+  );
+  assert.equal(count(html, "<img"), 1);
+  assert.match(html, /class="gc-pill" data-tone="ok"><span aria-hidden="true">●<\/span> Ideal</);
+  assert.match(html, /class="gc-title-name">Monstera</);
+  assert.match(html, /class="gc-title-value"><span class="gc-value">37</);
+  assert.ok(!html.includes("gc-head") && !html.includes("gc-hero-main"));
+  assert.ok(!html.includes("gc-status"));
+  assert.match(html, /class="gc-picture" style="aspect-ratio:1\.3333" data-entity="sensor\.soil">/);
+  assert.match(html, /class="gc-marker gc-marker-solo"/);
+});
+
+test("a picture address is escaped", () => {
+  assert.match(
+    render({ ...PLANT, picture: '/local/a"b<c.jpg' }),
+    /src="\/local\/a&quot;b&lt;c\.jpg"/,
+  );
+});
+
+test("with a picture and no reading, the pill says so", () => {
+  const html = render({ ...WITH, entity: "sensor.gone" });
+  assert.match(
+    html,
+    /class="gc-pill" data-tone="off"><span aria-hidden="true">○<\/span> Unavailable</,
+  );
+  assert.match(html, /class="gc-title" data-off="true"/);
+  assert.match(html, /class="gc-value">—</);
+  assert.ok(!html.includes("gc-marker"));
+});
+
+test("status: false writes the status on the name line and draws no pill", () => {
+  const html = render({ ...PLANT, picture: { image: "/local/p.jpg", status: false } });
+  assert.ok(!html.includes("gc-pill"));
+  assert.match(html, /class="gc-title-value">.*class="gc-status" data-tone="ok"/);
+});
+
+test("a dial with a picture drops the line under it and keeps its needle", () => {
+  const html = render({ ...WITH, mode: "semicircle" });
+  assert.ok(!html.includes("gc-hero"));
+  assert.match(html, /class="gc-needle"/);
+  assert.match(html, /class="gc-title-value"><span class="gc-value">37</);
+});
+
+test("one ring with a picture keeps its number and drops its name and status", () => {
+  const ring = render({ ...WITH, mode: "ring" });
+  assert.ok(!ring.includes('class="gc-name"'));
+  assert.ok(!ring.includes("gc-status"));
+  assert.ok(!ring.includes("gc-title-value"));
+  assert.match(ring, /class="gc-num"/);
+  // With the pill off the status goes back under the ring.
+  const quiet = render({ ...PLANT, mode: "ring", picture: { image: "/p.jpg", status: false } });
+  assert.match(quiet, /class="gc-status" data-tone="ok"/);
+  assert.ok(!quiet.includes('class="gc-name"'));
+});
+
+test("a group's picture is wide, is not a button, and its readings keep their words", () => {
+  const html = render({
+    mode: "ring",
+    name: "Shelf",
+    entities: ["sensor.soil", "sensor.gone", "sensor.two"],
+    zones: PLANT_ZONES,
+    min: 0,
+    max: 100,
+    picture: "/local/p.jpg",
+  });
+  assert.match(html, /class="gc-picture" style="aspect-ratio:2\.3333">/);
+  assert.equal(count(html, 'class="gc-name"'), 3);
+  assert.match(
+    html,
+    /class="gc-pill" data-tone="bad"><span aria-hidden="true">▼<\/span> 1 out of range</,
+  );
+  assert.match(html, /class="gc-title-name">Shelf</);
+  assert.ok(!html.includes("gc-title-scope"));
+});
+
+test("a scope is written after the name", () => {
+  assert.match(
+    render({ ...WITH, scope: "Soil" }),
+    /class="gc-title-name">Monstera<\/span><span class="gc-title-scope">Soil</,
+  );
+});
+
+test("two held pictures are both drawn, and only the front one is marked", () => {
+  const html = renderCard(
+    buildModel(parseConfig(WITH), STATES, "en-US"),
+    DEFAULT_LABELS,
+    undefined,
+    {
+      a: "/old.webp",
+      b: "/local/p.jpg",
+      front: "a",
+      ready: false,
+    },
+  );
+  assert.match(
+    html,
+    /class="gc-img gc-img-a" data-fit="cover" data-front="true" src="\/old\.webp"/,
+  );
+  assert.match(html, /class="gc-img gc-img-b" data-fit="cover" src="\/local\/p\.jpg"/);
+  const flipped = renderCard(
+    buildModel(parseConfig(WITH), STATES, "en-US"),
+    DEFAULT_LABELS,
+    undefined,
+    {
+      a: "/old.webp",
+      b: "/local/p.jpg",
+      front: "b",
+      ready: true,
+    },
+  );
+  assert.match(flipped, /class="gc-img gc-img-a" data-fit="cover" src="\/old\.webp"/);
+  assert.match(flipped, /class="gc-img gc-img-b" data-fit="cover" data-front="true" src=/);
+});
+
+test("a picture that cannot be shown leaves the 1.0.0 drawing", () => {
+  const shown = (raw: RawConfig, failed?: Set<string>) =>
+    renderCard(buildModel(parseConfig(raw), STATES, "en-US", failed), DEFAULT_LABELS);
+  assert.equal(shown(WITH, new Set(["/local/p.jpg"])), shown(PLANT));
+});

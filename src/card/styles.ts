@@ -125,7 +125,7 @@ const themed = (palette: Palette) =>
 /** Home Assistant's spacing token for `steps` of 4 pixels. */
 const space = (steps: number) => `var(--ha-space-${steps}, ${steps * 4}px)`;
 
-const FONT_SIZES = { xs: 10, s: 12, m: 14, "3xl": 28, "4xl": 32 } as const;
+const FONT_SIZES = { xs: 10, s: 12, m: 14, l: 16, "3xl": 28, "4xl": 32 } as const;
 /** Home Assistant's font size token. */
 const size = (name: keyof typeof FONT_SIZES) =>
   `var(--ha-font-size-${name}, ${FONT_SIZES[name]}px)`;
@@ -203,10 +203,10 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 [data-tone="bad"] { --gc-tone: var(--gauge-bad); }
 [data-tone="neutral"], [data-tone="info"] { --gc-tone: var(--gauge-ac); }
 [data-tone="off"] { --gc-tone: var(--gauge-off); }
-.gc-status[data-tone="ok"], .gc-row-value[data-tone="ok"], .gc-foot-row[data-tone="ok"] { color: var(--gauge-ok-text); }
-.gc-status[data-tone="warn"], .gc-row-value[data-tone="warn"], .gc-foot-row[data-tone="warn"] { color: var(--gauge-warn-text); }
-.gc-status[data-tone="bad"], .gc-row-value[data-tone="bad"], .gc-foot-row[data-tone="bad"] { color: var(--gauge-bad-text); }
-.gc-status[data-tone="info"], .gc-row-value[data-tone="info"], .gc-foot-row[data-tone="info"] { color: var(--gauge-hi); }
+.gc-status[data-tone="ok"], .gc-row-value[data-tone="ok"], .gc-foot-row[data-tone="ok"], .gc-pill[data-tone="ok"] { color: var(--gauge-ok-text); }
+.gc-status[data-tone="warn"], .gc-row-value[data-tone="warn"], .gc-foot-row[data-tone="warn"], .gc-pill[data-tone="warn"] { color: var(--gauge-warn-text); }
+.gc-status[data-tone="bad"], .gc-row-value[data-tone="bad"], .gc-foot-row[data-tone="bad"], .gc-pill[data-tone="bad"] { color: var(--gauge-bad-text); }
+.gc-status[data-tone="info"], .gc-row-value[data-tone="info"], .gc-foot-row[data-tone="info"], .gc-pill[data-tone="info"] { color: var(--gauge-hi); }
 .gc-status[data-tone="neutral"], .gc-status[data-tone="off"] { color: var(--gauge-muted); }
 
 /* A part that opens its entity. The outline shows for the keyboard only. */
@@ -226,6 +226,27 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 .gc-label, .gc-scope { min-width: 0; overflow-wrap: break-word; }
 .gc-sep { color: var(--gauge-sep); }
 .gc-scope { color: var(--gauge-hi); }
+
+/* picture */
+/* The picture runs to the card's edges, inside the frame's top corners. Two pictures
+   lie one over the other: the front one shows, and a change is a fade between them. */
+.gc[data-picture] { padding-top: 0; }
+.gc .gc-picture { position: relative; overflow: hidden; margin-inline: calc(${space(6)} * -1); background: var(--gauge-inset); border-radius: calc(var(--ha-card-border-radius, ${radius("lg")}) - var(--ha-card-border-width, 1px)) calc(var(--ha-card-border-radius, ${radius("lg")}) - var(--ha-card-border-width, 1px)) 0 0; }
+.gc-img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.4s ease; }
+.gc-img[data-fit="contain"] { object-fit: contain; }
+.gc-img[data-front] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .gc-img { transition: none; }
+}
+/* The status over the picture. It floats on a picture, so it is solid under any theme. */
+.gc-pill { position: absolute; top: ${space(3)}; inset-inline-start: ${space(3)}; max-width: calc(100% - ${space(6)}); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: ${space(1)} ${space(3)}; border: ${HAIRLINE} solid var(--gauge-line); border-radius: ${radius("pill")}; background: var(--gauge-card); color: var(--gauge-muted); font-size: ${size("s")}; line-height: 1.4; letter-spacing: 0.04em; text-transform: uppercase; }
+/* The name line under a picture, in the header's place. A long name wraps before the
+   value is pushed off the line. */
+.gc-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: ${space(1)} ${space(3)}; min-width: 0; }
+.gc-title-name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--gauge-sans); font-size: ${size("l")}; font-weight: 600; line-height: 1.3; color: var(--gauge-strong); }
+.gc-title-scope { font-family: var(--gauge-sans); font-size: ${size("s")}; color: var(--gauge-soft); }
+.gc-title-value { flex: none; display: inline-flex; align-items: baseline; gap: ${space(2)} ${space(3)}; margin-inline-start: auto; }
+.gc-title .gc-value { font-size: ${size("3xl")}; }
 
 /* drawing */
 .gc svg { display: block; overflow: visible; }
