@@ -276,8 +276,9 @@ function groupScope(readings: Reading[], labels: Labels): string | undefined {
 }
 
 /** A wide card's picture is wide, so it does not take the card's whole height. */
-const WIDE_RATIO = 21 / 9;
-const RATIO = 4 / 3;
+export const WIDE_RATIO = 21 / 9;
+/** A picture's shape, width over height, when the config gives none. */
+export const RATIO = 4 / 3;
 
 /**
  * The address of the picture to show: the first that has not failed to load, of each

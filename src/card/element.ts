@@ -10,7 +10,8 @@ import { readThemeColors, SchemeWatch } from "../shared/scheme";
 import { type GaugeConfig, isWide, parseConfig, type RawConfig, TAG } from "./config";
 import { configForm } from "./editor";
 import { readingOf } from "./format";
-import { buildModel, type HaState } from "./model";
+import { type Frames, frameFailed, frameLoaded, wantFrame } from "./frames";
+import { buildModel, type HaState, RATIO, WIDE_RATIO } from "./model";
 import { renderCard } from "./render";
 import { STYLES } from "./styles";
 
@@ -37,6 +38,13 @@ interface Hass {
 /** The attributes of an entity's state that change what the card draws. */
 const DRAWN_ATTRIBUTES = ["min", "max", "unit_of_measurement", "friendly_name"];
 const RINGS_PER_ROW = 4;
+/** How many picture addresses that failed to load the card remembers. */
+const MAX_FAILED = 20;
+/** A card's width in a sections view, half a section and a whole one, in pixels. */
+const HALF_WIDTH = 288;
+const FULL_WIDTH = 592;
+/** A masonry view counts height in rows of about this many pixels. */
+const ROW_HEIGHT = 50;
 
 class InstrumentGaugeCard extends HTMLElement {
   #config?: GaugeConfig;
@@ -54,11 +62,18 @@ class InstrumentGaugeCard extends HTMLElement {
   );
   /** The card color now set on the host; "" for none. */
   #card = "";
+  /** The pictures now held: one in front, perhaps one loading behind it. */
+  #frames?: Frames;
+  /** Picture addresses that failed to load, oldest first. They are not tried again. */
+  readonly #failed = new Set<string>();
 
   setConfig(raw: RawConfig) {
     this.#config = parseConfig(raw);
     // A card forced to dark or light keeps its built-in colors instead of the theme's.
     this.toggleAttribute("data-forced", this.#config.colorScheme !== "auto");
+    // A new config starts over: an address that failed may have been fixed.
+    this.#frames = undefined;
+    this.#failed.clear();
     this.#drawn = "";
     this.#render();
   }
@@ -83,6 +98,9 @@ class InstrumentGaugeCard extends HTMLElement {
         // Space would scroll the page; the key is a press on the reading instead.
         if (this.#open(event)) event.preventDefault();
       });
+      // A picture's load and error do not bubble: they are caught on their way down.
+      this.#mount.addEventListener("load", (event) => this.#pictured(event, true), true);
+      this.#mount.addEventListener("error", (event) => this.#pictured(event, false), true);
       frame.append(this.#mount);
       this.#probe = document.createElement("span");
       this.#probe.hidden = true;
@@ -100,10 +118,19 @@ class InstrumentGaugeCard extends HTMLElement {
     if (!config) return 4;
     // A row placed in the footer adds no line of its own.
     const rowLines = Math.ceil(config.rows.filter((r) => r.place !== "footer").length / 2);
-    if (config.mode === "semicircle") return 6 + rowLines;
-    if (config.mode === "compare") return 5 + rowLines;
-    if (config.mode === "bar") return 4 + rowLines;
-    return 2 + 3 * Math.ceil(config.entities.length / RINGS_PER_ROW) + rowLines;
+    const lines = rowLines + this.#pictureRows(config);
+    if (config.mode === "semicircle") return 6 + lines;
+    if (config.mode === "compare") return 5 + lines;
+    if (config.mode === "bar") return 4 + lines;
+    return 2 + 3 * Math.ceil(config.entities.length / RINGS_PER_ROW) + lines;
+  }
+
+  /** The rows of a masonry view a card's picture takes, at the width a card usually has. */
+  #pictureRows(config: GaugeConfig): number {
+    if (!config.picture) return 0;
+    const wide = isWide(config);
+    const ratio = config.picture.aspectRatio ?? (wide ? WIDE_RATIO : RATIO);
+    return Math.ceil((wide ? FULL_WIDTH : HALF_WIDTH) / ratio / ROW_HEIGHT);
   }
 
   /**
@@ -149,6 +176,25 @@ class InstrumentGaugeCard extends HTMLElement {
   }
 
   /**
+   * A picture loaded, or failed to. One that loaded behind the front one may come to
+   * the front; one that failed is not tried again, and the card draws without it.
+   */
+  #pictured(event: Event, loaded: boolean) {
+    const img = event.target as Element | null;
+    const src = img?.classList?.contains("gc-img") ? img.getAttribute("src") : null;
+    if (!src || !this.#frames) return;
+    if (loaded) {
+      this.#frames = frameLoaded(this.#frames, src);
+    } else {
+      this.#failed.add(src);
+      // The oldest address is forgotten first.
+      if (this.#failed.size > MAX_FAILED) this.#failed.delete([...this.#failed][0]);
+      this.#frames = frameFailed(this.#frames, src);
+    }
+    this.#render();
+  }
+
+  /**
    * Dark or light, and the solid color of the theme's cards, set on the host for the
    * CSS. A forced card is what its config says and keeps its built-in card color.
    *
@@ -177,12 +223,18 @@ class InstrumentGaugeCard extends HTMLElement {
       const s = hass.states[id];
       return s ? [s.state, ...attributes.map((a) => s.attributes?.[a])] : null;
     };
+    const picture = config.picture;
     return JSON.stringify([
       locale,
       config.entities.map((e) => part(e.entity, DRAWN_ATTRIBUTES)),
       config.rows.map((r) =>
         part(r.entity, [...DRAWN_ATTRIBUTES, ...(r.attribute ? [r.attribute] : [])]),
       ),
+      // What chooses the picture, and the pictures now held.
+      picture?.entity ? part(picture.entity, ["entity_picture"]) : null,
+      picture?.rules.map((rule) => (rule.entity ? part(rule.entity, []) : null)),
+      [...this.#failed],
+      this.#frames,
     ]);
   }
 
@@ -193,15 +245,13 @@ class InstrumentGaugeCard extends HTMLElement {
     if (!this.isConnected || !config || !hass || !mount) return;
     this.#paintTheme();
     const locale = hass.locale?.language ?? hass.language;
-    const key = this.#key(config, hass, locale);
-    if (key === this.#drawn) return;
-    this.#drawn = key;
+    if (this.#key(config, hass, locale) === this.#drawn) return;
+    const model = buildModel(config, hass.states, locale, this.#failed);
+    this.#frames = model.picture ? wantFrame(this.#frames, model.picture.src) : undefined;
+    // The key is taken after the frames are settled: they are part of what was drawn.
+    this.#drawn = this.#key(config, hass, locale);
     // renderCard escapes every string that came from the config or from Home Assistant.
-    morphInto(
-      mount,
-      renderCard(buildModel(config, hass.states, locale), config.labels, config.columns),
-      PARTS,
-    );
+    morphInto(mount, renderCard(model, config.labels, config.columns, this.#frames), PARTS);
   }
 }
 

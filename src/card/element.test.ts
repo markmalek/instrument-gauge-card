@@ -84,11 +84,11 @@ test("a reading that changes is changed where it is, and its nodes stay", async 
 });
 
 /** A card on the page with a config and one reading. */
-async function mounted(raw: Record<string, unknown>): Promise<Card> {
+async function mounted(raw: Record<string, unknown>, states: States = STATES): Promise<Card> {
   await import("./element");
   const card = document.createElement("instrument-gauge-card") as Card;
   card.setConfig(raw);
-  card.hass = { states: STATES };
+  card.hass = { states };
   document.body.append(card);
   return card;
 }
@@ -251,4 +251,106 @@ test("a bar takes half a section and four rows of a masonry view", async () => {
   card.setConfig({ mode: "bar", entity: "sensor.a" });
   assert.deepEqual(card.getGridOptions(), { columns: 6, rows: "auto", min_columns: 6 });
   assert.equal(card.getCardSize(), 4);
+});
+
+const inside = (card: Card) => card.shadowRoot?.querySelector("[class$='-mount']") as Element;
+const BAR = { mode: "bar", entity: "sensor.fc", min: 0, max: 9 };
+const SUN = {
+  ...BAR,
+  picture: {
+    image: "/day.webp",
+    rules: [{ image: "/night.webp", entity: "sun.sun", state: "below_horizon" }],
+  },
+};
+const sun = (state: string): States => ({ ...STATES, "sun.sun": { state } });
+
+test("a picture that fails to load gives way to the plain card, and a new address is tried", async () => {
+  const card = await mounted({ ...BAR, picture: "/local/missing.jpg" });
+  const img = inside(card).querySelector("img.gc-img");
+  assert.ok(img, "the picture is drawn");
+  img.dispatchEvent(new dom.window.Event("error"));
+  await settle();
+  assert.equal(inside(card).querySelector(".gc-picture"), null);
+  assert.ok(inside(card).querySelector(".gc-head"), "the 1.0.0 header is back");
+  card.setConfig({ ...BAR, picture: "/local/other.jpg" });
+  assert.equal(inside(card).querySelector("img.gc-img")?.getAttribute("src"), "/local/other.jpg");
+  card.remove();
+});
+
+test("a new picture loads behind the old one and comes to the front when it has loaded", async () => {
+  const card = await mounted(SUN, sun("above_horizon"));
+  const first = inside(card).querySelector("img.gc-img-a");
+  assert.equal(first?.getAttribute("src"), "/day.webp");
+  card.hass = { states: sun("below_horizon") };
+  const back = inside(card).querySelector("img.gc-img-b");
+  assert.equal(back?.getAttribute("src"), "/night.webp");
+  assert.equal(first?.getAttribute("data-front"), "true", "the old one still shows");
+  assert.equal(back?.hasAttribute("data-front"), false);
+  back?.dispatchEvent(new dom.window.Event("load"));
+  await settle();
+  assert.equal(inside(card).querySelector("img.gc-img-b"), back);
+  assert.equal(back?.getAttribute("data-front"), "true");
+  assert.equal(inside(card).querySelector("img.gc-img-a"), first, "the same node, now behind");
+  assert.equal(first?.hasAttribute("data-front"), false);
+  // Day again: that picture has loaded before, so it shows at once.
+  card.hass = { states: sun("above_horizon") };
+  assert.equal(first?.getAttribute("data-front"), "true");
+  assert.equal(back?.hasAttribute("data-front"), false);
+  card.remove();
+});
+
+test("a rule's picture that fails leaves the one that shows, and is not tried again", async () => {
+  const card = await mounted(SUN, sun("above_horizon"));
+  card.hass = { states: sun("below_horizon") };
+  inside(card).querySelector("img.gc-img-b")?.dispatchEvent(new dom.window.Event("error"));
+  await settle();
+  assert.equal(inside(card).querySelector("img.gc-img-b"), null);
+  assert.equal(inside(card).querySelector("img.gc-img-a")?.getAttribute("data-front"), "true");
+  assert.equal(inside(card).querySelector("img.gc-img-a")?.getAttribute("src"), "/day.webp");
+  card.remove();
+});
+
+test("the picture's node stays, untouched, when the reading changes", async () => {
+  const card = await mounted({ ...BAR, picture: "/local/p.jpg" });
+  const img = inside(card).querySelector("img.gc-img");
+  assert.ok(img);
+  const seen: MutationRecord[] = [];
+  const observer = new dom.window.MutationObserver((records) => seen.push(...records));
+  observer.observe(img, { attributes: true });
+  card.hass = { states: { ...STATES, "sensor.fc": chlorine("3.4") } };
+  await settle();
+  seen.push(...observer.takeRecords());
+  observer.disconnect();
+  assert.match(inside(card).textContent ?? "", /3\.4/);
+  assert.equal(inside(card).querySelector("img.gc-img"), img);
+  assert.equal(seen.length, 0);
+  card.remove();
+});
+
+test("a press on the picture opens the card's one entity", async () => {
+  const card = await mounted({ ...BAR, picture: "/local/p.jpg" });
+  const ids = opened(card, () => {
+    inside(card)
+      .querySelector("img.gc-img")
+      ?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.deepEqual(ids, ["sensor.fc"]);
+});
+
+test("a picture makes the card taller for a masonry view", async () => {
+  await import("./element");
+  const size = (raw: Record<string, unknown>) => {
+    const card = document.createElement("instrument-gauge-card") as Card & Sized;
+    card.setConfig(raw);
+    return card.getCardSize();
+  };
+  assert.equal(size({ ...BAR }), 4);
+  // 288 pixels wide at 4:3 is 216 tall: five rows of 50.
+  assert.equal(size({ ...BAR, picture: "/p.jpg" }), 9);
+  assert.equal(size({ ...BAR, picture: { image: "/p.jpg", aspect_ratio: "3:4" } }), 12);
+  // A wide card: 592 pixels at 21:9 is 254 tall, six rows.
+  assert.equal(
+    size({ mode: "compare", entities: ["sensor.a", "sensor.b"], picture: "/p.jpg" }),
+    5 + 6,
+  );
 });
