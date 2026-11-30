@@ -6,7 +6,10 @@ import {
   bandZoneIndex,
   bandZones,
   DEFAULT_LABELS,
+  pillFor,
   resolveZones,
+  type ShownTone,
+  type Status,
   worstTone,
   zoneStatus,
 } from "./status";
@@ -180,4 +183,67 @@ test("a zone keeps the color the config gave it, and has none otherwise", () => 
   );
   assert.equal(zones[0].color, "#2dd4bf");
   assert.equal("color" in zones[1], false);
+});
+
+const PLANT_ZONES = resolveZones(
+  [
+    { to: 30, tone: "bad", label: "Needs water" },
+    { to: 60, tone: "ok", label: "Ideal" },
+    { tone: "info", label: "Let dry" },
+  ],
+  { min: 0, max: 100 },
+);
+
+test("an info zone has its own symbol", () => {
+  assert.deepEqual(zoneStatus(70, PLANT_ZONES), { tone: "info", symbol: "◇", label: "Let dry" });
+});
+
+test("info ranks above ok and below a sensor with no reading", () => {
+  assert.equal(worstTone(["ok", "info"]), "info");
+  assert.equal(worstTone(["info", "off"]), "off");
+  assert.equal(worstTone(["info", "warn"]), "warn");
+});
+
+const s = (tone: ShownTone, symbol: string, label = "x"): { status: Status } => ({
+  status: { tone, symbol, label },
+});
+
+test("one reading's pill is its own status", () => {
+  assert.deepEqual(pillFor([s("info", "◇", "Let dry")], DEFAULT_LABELS), {
+    tone: "info",
+    symbol: "◇",
+    label: "Let dry",
+  });
+  assert.equal(pillFor([{}], DEFAULT_LABELS), undefined);
+  // A zone with no word and no symbol has nothing to say.
+  assert.equal(pillFor([s("neutral", "", "")], DEFAULT_LABELS), undefined);
+  assert.equal(pillFor([], DEFAULT_LABELS), undefined);
+});
+
+test("several readings' pill is the card's overall status, worst first", () => {
+  const pill = (...readings: { status?: Status }[]) => pillFor(readings, DEFAULT_LABELS);
+  assert.deepEqual(pill(s("bad", "▼"), s("bad", "▼"), s("ok", "●"), s("warn", "◆")), {
+    tone: "bad",
+    symbol: "▼",
+    label: "2 out of range",
+  });
+  assert.equal(pill(s("bad", "▼"), s("bad", "▲"))?.symbol, "■");
+  assert.deepEqual(pill(s("warn", "◆"), s("ok", "●"), s("off", "○")), {
+    tone: "warn",
+    symbol: "◆",
+    label: "1 near limit",
+  });
+  assert.deepEqual(pill(s("ok", "●"), s("off", "○"), s("info", "◇")), {
+    tone: "off",
+    symbol: "○",
+    label: "Unavailable",
+  });
+  assert.deepEqual(pill(s("ok", "●"), s("info", "◇", "Let dry")), {
+    tone: "info",
+    symbol: "◇",
+    label: "Let dry",
+  });
+  assert.deepEqual(pill(s("ok", "●"), {}), { tone: "ok", symbol: "●", label: "In range" });
+  assert.equal(pill({}, {}), undefined);
+  assert.equal(pill(s("neutral", "", "Cold"), {}), undefined);
 });

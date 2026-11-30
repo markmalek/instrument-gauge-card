@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseConfig, type RawConfig } from "./config";
+import { parseConfig, type RawConfig, type RowConfig } from "./config";
 import { buildModel, type HaState } from "./model";
 import { renderCard } from "./render";
 import { DEFAULT_LABELS } from "./status";
@@ -25,6 +25,10 @@ const STATES: Record<string, HaState> = {
   "sensor.two": st("2"),
   "sensor.tiny1": st("0.002"),
   "sensor.tiny2": st("0.003"),
+  "sensor.batt": st("1.1", { unit_of_measurement: "V" }),
+  "sensor.soil": st("37", { unit_of_measurement: "%", friendly_name: "Monstera" }),
+  "sensor.over": st("120", { unit_of_measurement: "%" }),
+  "sensor.batt_ok": st("1.6", { unit_of_measurement: "V" }),
 };
 const render = (raw: RawConfig) =>
   renderCard(buildModel(parseConfig(raw), STATES, "en-US"), DEFAULT_LABELS);
@@ -348,4 +352,254 @@ test("a sensor with no reading is marked, so the card can gray it", () => {
   );
   // The header's dot is gray too, not the color of a healthy card.
   assert.match(html, /<div class="gc" data-mode="ring" data-tone="off">/);
+});
+
+test("a reading in an info zone shows the info tone and its symbol", () => {
+  const html = render({
+    mode: "semicircle",
+    entity: "sensor.two",
+    min: 0,
+    max: 3,
+    zones: [
+      { to: 1, tone: "ok", label: "Fine" },
+      { tone: "info", label: "Let dry" },
+    ],
+  });
+  assert.match(
+    html,
+    /class="gc-status" data-tone="info"><span aria-hidden="true">◇<\/span> Let dry</,
+  );
+  assert.match(html, /class="gc-seg" data-tone="info" data-on="true"/);
+});
+
+const BATTERY: RowConfig = {
+  entity: "sensor.batt",
+  name: "Battery",
+  decimals: 1,
+  zones: [{ to: 1.1, tone: "warn", label: "Low" }, { tone: "neutral" }],
+};
+
+test("a row writes its zone's symbol and word before its value", () => {
+  const html = render({ entity: "sensor.two", rows: [BATTERY] });
+  assert.match(
+    html,
+    /class="gc-row-value" data-tone="warn"><span aria-hidden="true">◆<\/span> Low · 1\.1 V</,
+  );
+});
+
+test("a row placed in the footer is drawn there and not as a line of its own", () => {
+  const low = render({ entity: "sensor.two", rows: [{ ...BATTERY, place: "footer" }] });
+  assert.ok(!low.includes('class="gc-rows"'));
+  assert.match(
+    low,
+    /class="gc-foot-row" data-tone="warn"[^>]*><span aria-hidden="true">◆<\/span> Low · 1\.1 V</,
+  );
+  assert.match(low, /class="gc-foot-row"[^>]*data-entity="sensor\.batt"/);
+  const fine = render({
+    entity: "sensor.two",
+    footer: "Checked daily",
+    rows: [{ ...BATTERY, entity: "sensor.batt_ok", place: "footer" }, "sensor.cu"],
+  });
+  assert.match(fine, /class="gc-foot-row" data-tone="neutral"[^>]*>Battery 1\.6 V</);
+  assert.match(fine, /class="gc-foot-text">Checked daily</);
+  assert.equal(count(fine, 'class="gc-row"'), 1);
+});
+
+const PLANT_ZONES: RawConfig["zones"] = [
+  { to: 30, tone: "bad", label: "Needs water" },
+  { to: 60, tone: "ok", label: "Ideal" },
+  { tone: "info", label: "Let dry" },
+];
+const PLANT: RawConfig = {
+  mode: "bar",
+  name: "Monstera",
+  entity: "sensor.soil",
+  min: 0,
+  max: 100,
+  zones: PLANT_ZONES,
+};
+
+test("a bar draws one sensor's zones, lights its zone and marks the value", () => {
+  const html = render(PLANT);
+  assert.match(html, /data-mode="bar"/);
+  assert.equal(count(html, 'class="gc-bar-zone"'), 3);
+  assert.match(html, /class="gc-bar-zone" data-tone="ok" data-on="true"/);
+  assert.equal(count(html, 'data-on="true"'), 1);
+  assert.match(html, /class="gc-marker gc-marker-solo" style="left:37\.00%/);
+  assert.ok(!html.includes("gc-panel"));
+  assert.match(html, /class="gc-head"/);
+  assert.match(html, /class="gc-value">37</);
+  assert.match(html, /data-tone="ok"><span aria-hidden="true">●<\/span> Ideal</);
+  for (const edge of ["30", "60"]) assert.ok(html.includes(`>${edge}<`), edge);
+  assert.match(html, /role="img" aria-label="[^"]*Needs water 0 – 30/);
+  assert.match(html, /class="gc-solo" data-entity="sensor\.soil" role="button"/);
+});
+
+test("a value past the scale stops at the end and lights the last zone", () => {
+  const html = render({ ...PLANT, entity: "sensor.over" });
+  assert.match(html, /gc-marker-solo" style="left:100\.00%/);
+  assert.match(html, /class="gc-bar-zone" data-tone="info" data-on="true"/);
+});
+
+test("a bar with no reading draws no marker and lights no zone", () => {
+  const html = render({ ...PLANT, entity: "sensor.gone" });
+  assert.ok(!html.includes("gc-marker"));
+  assert.ok(!html.includes("data-on"));
+  assert.match(html, /data-off="true"/);
+});
+
+test("a bar with a band and no zones writes the target between the ends", () => {
+  const html = render({ mode: "bar", entity: "sensor.soil", band: { min: 30, max: 60 } });
+  assert.match(html, /class="gc-band"/);
+  assert.match(html, /Target 30 – 60/);
+});
+
+test("a bar's marker takes the entity's color", () => {
+  const html = render({
+    ...PLANT,
+    entity: undefined,
+    entities: [{ entity: "sensor.soil", color: "#2dd4bf" }],
+  });
+  assert.match(html, /gc-marker-solo" style="left:37\.00%;color:#2dd4bf"/);
+});
+
+test("a comparison lights no zone: it holds several values", () => {
+  const html = render({
+    mode: "compare",
+    entities: ["sensor.soil", "sensor.over"],
+    min: 0,
+    max: 100,
+    zones: PLANT_ZONES,
+  });
+  assert.ok(!html.includes("data-on"));
+});
+
+const WITH: RawConfig = { ...PLANT, picture: "/local/p.jpg" };
+
+test("a bar with a picture is the picture, the pill, the name line and the bar", () => {
+  const html = render(WITH);
+  assert.match(html, /class="gc" data-mode="bar" data-tone="ok" data-picture="true"/);
+  assert.match(
+    html,
+    /<img class="gc-img gc-img-a" data-fit="cover" data-front="true" src="\/local\/p\.jpg" alt="">/,
+  );
+  assert.equal(count(html, "<img"), 1);
+  assert.match(html, /class="gc-pill" data-tone="ok"><span aria-hidden="true">●<\/span> Ideal</);
+  assert.match(html, /class="gc-title-name">Monstera</);
+  assert.match(html, /class="gc-title-value" aria-hidden="true"><span class="gc-value">37</);
+  assert.ok(!html.includes("gc-head") && !html.includes("gc-hero-main"));
+  assert.ok(!html.includes("gc-status"));
+  assert.match(html, /class="gc-picture" style="aspect-ratio:1\.3333" data-entity="sensor\.soil">/);
+  assert.match(html, /class="gc-marker gc-marker-solo"/);
+});
+
+test("a picture address is escaped", () => {
+  assert.match(
+    render({ ...PLANT, picture: '/local/a"b<c.jpg' }),
+    /src="\/local\/a&quot;b&lt;c\.jpg"/,
+  );
+});
+
+test("with a picture and no reading, the pill says so", () => {
+  const html = render({ ...WITH, entity: "sensor.gone" });
+  assert.match(
+    html,
+    /class="gc-pill" data-tone="off"><span aria-hidden="true">○<\/span> Unavailable</,
+  );
+  assert.match(html, /class="gc-title" data-off="true"/);
+  assert.match(html, /class="gc-value">—</);
+  assert.ok(!html.includes("gc-marker"));
+});
+
+test("status: false writes the status on the name line and draws no pill", () => {
+  const html = render({ ...PLANT, picture: { image: "/local/p.jpg", status: false } });
+  assert.ok(!html.includes("gc-pill"));
+  assert.match(
+    html,
+    /class="gc-title-value" aria-hidden="true">.*class="gc-status" data-tone="ok"/,
+  );
+});
+
+test("a dial with a picture drops the line under it and keeps its needle", () => {
+  const html = render({ ...WITH, mode: "semicircle" });
+  assert.ok(!html.includes("gc-hero"));
+  assert.match(html, /class="gc-needle"/);
+  assert.match(html, /class="gc-title-value" aria-hidden="true"><span class="gc-value">37</);
+});
+
+test("one ring with a picture keeps its number and drops its name and status", () => {
+  const ring = render({ ...WITH, mode: "ring" });
+  assert.ok(!ring.includes('class="gc-name"'));
+  assert.ok(!ring.includes("gc-status"));
+  assert.ok(!ring.includes("gc-title-value"));
+  assert.match(ring, /class="gc-num"/);
+  // With the pill off the status goes back under the ring.
+  const quiet = render({ ...PLANT, mode: "ring", picture: { image: "/p.jpg", status: false } });
+  assert.match(quiet, /class="gc-status" data-tone="ok"/);
+  assert.ok(!quiet.includes('class="gc-name"'));
+});
+
+test("a group's picture is wide, is not a button, and its readings keep their words", () => {
+  const html = render({
+    mode: "ring",
+    name: "Shelf",
+    entities: ["sensor.soil", "sensor.gone", "sensor.two"],
+    zones: PLANT_ZONES,
+    min: 0,
+    max: 100,
+    picture: "/local/p.jpg",
+  });
+  assert.match(html, /class="gc-picture" style="aspect-ratio:2\.3333">/);
+  assert.equal(count(html, 'class="gc-name"'), 3);
+  assert.match(
+    html,
+    /class="gc-pill" data-tone="bad"><span aria-hidden="true">▼<\/span> 1 out of range</,
+  );
+  assert.match(html, /class="gc-title-name">Shelf</);
+  assert.ok(!html.includes("gc-title-scope"));
+});
+
+test("a scope is written after the name", () => {
+  assert.match(
+    render({ ...WITH, scope: "Soil" }),
+    /class="gc-title-name">Monstera<\/span><span class="gc-title-scope">Soil</,
+  );
+});
+
+test("two held pictures are both drawn, and only the front one is marked", () => {
+  const html = renderCard(
+    buildModel(parseConfig(WITH), STATES, "en-US"),
+    DEFAULT_LABELS,
+    undefined,
+    {
+      a: "/old.webp",
+      b: "/local/p.jpg",
+      front: "a",
+      ready: { a: true, b: false },
+    },
+  );
+  assert.match(
+    html,
+    /class="gc-img gc-img-a" data-fit="cover" data-front="true" src="\/old\.webp"/,
+  );
+  assert.match(html, /class="gc-img gc-img-b" data-fit="cover" src="\/local\/p\.jpg"/);
+  const flipped = renderCard(
+    buildModel(parseConfig(WITH), STATES, "en-US"),
+    DEFAULT_LABELS,
+    undefined,
+    {
+      a: "/old.webp",
+      b: "/local/p.jpg",
+      front: "b",
+      ready: { a: true, b: true },
+    },
+  );
+  assert.match(flipped, /class="gc-img gc-img-a" data-fit="cover" src="\/old\.webp"/);
+  assert.match(flipped, /class="gc-img gc-img-b" data-fit="cover" data-front="true" src=/);
+});
+
+test("a picture that cannot be shown leaves the 1.0.0 drawing", () => {
+  const shown = (raw: RawConfig, failed?: Set<string>) =>
+    renderCard(buildModel(parseConfig(raw), STATES, "en-US", failed), DEFAULT_LABELS);
+  assert.equal(shown(WITH, new Set(["/local/p.jpg"])), shown(PLANT));
 });

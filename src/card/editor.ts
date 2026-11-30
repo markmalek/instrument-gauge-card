@@ -11,12 +11,22 @@ import type { RawConfig } from "./config";
 /** A field or a group of fields, as Home Assistant's form reads it. */
 export type FormSchema = Record<string, unknown>;
 
+/**
+ * A field as Home Assistant hands it back when it asks for a label. `key` is this
+ * form's own: it tells apart two fields that share a name, such as the gauge's entity
+ * and the picture's.
+ */
+export interface FieldName {
+  name: string;
+  key?: string;
+}
+
 export interface ConfigForm {
   schema: FormSchema[];
   /** The label for a field; undefined leaves Home Assistant's own. */
-  computeLabel: (schema: { name: string }) => string | undefined;
+  computeLabel: (schema: FieldName) => string | undefined;
   /** A longer text under a field. */
-  computeHelper: (schema: { name: string }) => string | undefined;
+  computeHelper: (schema: FieldName) => string | undefined;
   /** Throws for a config the form cannot show. */
   assertConfig: (config: RawConfig) => void;
 }
@@ -34,7 +44,13 @@ const options = (pairs: Record<string, string>) => ({
   },
 });
 
-const TONE = options({ ok: "Good", warn: "Warning", bad: "Bad", neutral: "Neutral" });
+const TONE = options({
+  ok: "Good",
+  warn: "Warning",
+  bad: "Bad",
+  info: "Worth knowing",
+  neutral: "Neutral",
+});
 
 /** Fields side by side, written straight into the config (no key of their own). */
 const row = (...schema: FormSchema[]): FormSchema => ({
@@ -70,7 +86,12 @@ const ZONES = {
 export const SCHEMA: FormSchema[] = [
   {
     name: "mode",
-    selector: options({ ring: "Ring", semicircle: "Dial", compare: "Comparison bar" }),
+    selector: options({
+      ring: "Ring",
+      semicircle: "Dial",
+      bar: "Bar",
+      compare: "Comparison bar",
+    }),
   },
   { name: "entity", selector: ENTITY },
   {
@@ -127,10 +148,30 @@ export const SCHEMA: FormSchema[] = [
           },
           map: { label: "State to text (YAML)", selector: YAML },
           tones: { label: "State to tone (YAML)", selector: YAML },
+          zones: { label: "Value to tone and word: zones (YAML)", selector: YAML },
+          place: {
+            label: "Where it is drawn",
+            selector: options({ footer: "In the footer line" }),
+          },
         },
       },
     },
   }),
+  {
+    type: "expandable",
+    name: "picture",
+    title: "Picture",
+    schema: [
+      { name: "image", selector: TEXT },
+      { name: "entity", key: "picture.entity", selector: ENTITY },
+      row(
+        { name: "aspect_ratio", selector: TEXT },
+        { name: "fit", selector: options({ cover: "Fill and crop", contain: "Show all of it" }) },
+      ),
+      { name: "status", default: true, selector: { boolean: {} } },
+      { name: "rules", selector: YAML },
+    ],
+  },
   section(
     "Layout and behavior",
     row(
@@ -165,6 +206,12 @@ const LABELS: Record<string, string> = {
   columns: "Columns in a ring group",
   near: "Near-limit margin",
   footer: "Footer",
+  image: "Picture address",
+  "picture.entity": "Entity that gives the picture",
+  aspect_ratio: "Shape",
+  fit: "Fit",
+  status: "Write the status over the picture",
+  rules: "Other pictures by status or state: rules (YAML)",
   color_scheme: "Colors",
   tap_action: "Tap behavior",
 };
@@ -174,6 +221,12 @@ const HELPERS: Record<string, string> = {
   scope: "Shown after the name. A ring group fills it in with a count when left empty.",
   near: "How close to a target range's edge counts as near the limit, as a share of its width.",
   color_scheme: "Dark and Light use the card's built-in colors in place of the theme's.",
+  image: "A path such as /local/plant.jpg, or an https address.",
+  "picture.entity":
+    "An entity with a picture of its own, such as an image entity. The picture address stands in when it has none.",
+  aspect_ratio: "Width to height, such as 4:3 or 3:4. Empty picks 4:3, or 21:9 on a wide card.",
+  rules:
+    "Each rule is { image, tone, entity, state }. The first whose conditions hold is shown in place of the picture.",
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -192,14 +245,17 @@ function assertConfig(config: RawConfig): void {
   if (config.band !== undefined && config.band !== null && !isObject(config.band)) {
     throw new Error("The form shows a target range written as { min, max }.");
   }
+  if (config.picture !== undefined && config.picture !== null && !isObject(config.picture)) {
+    throw new Error("The form shows a picture written as { image: … }.");
+  }
 }
 
 /** What Home Assistant asks the card for when it opens the card's editor. */
 export function configForm(): ConfigForm {
   return {
     schema: SCHEMA,
-    computeLabel: (schema) => LABELS[schema.name],
-    computeHelper: (schema) => HELPERS[schema.name],
+    computeLabel: (schema) => LABELS[schema.key ?? schema.name],
+    computeHelper: (schema) => HELPERS[schema.key ?? schema.name],
     assertConfig,
   };
 }

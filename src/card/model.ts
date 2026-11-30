@@ -1,19 +1,30 @@
 // What one card shows, from its config and the entities' current states. Nothing here
 // knows about HTML: render.ts draws the model.
 
-import type { EntityConfig, GaugeConfig, Mode, RowConfig } from "./config";
-import { formatDate, formatNumber, formatSigned, humanize, readingOf } from "./format";
+import {
+  type EntityConfig,
+  type GaugeConfig,
+  isWide,
+  type Mode,
+  type PictureConfig,
+  type PictureFit,
+  type RowConfig,
+} from "./config";
+import { formatDate, formatNumber, formatSigned, formatTick, humanize, readingOf } from "./format";
 import { autoScale, type Band, fraction, type Scale } from "./scale";
 import {
   bandStatus,
+  fill,
   type Labels,
   offStatus,
+  pillFor,
   resolveZones,
   type ShownTone,
   type Status,
   type Tone,
   worstTone,
   type Zone,
+  type ZoneConfig,
   zoneStatus,
 } from "./status";
 
@@ -52,6 +63,18 @@ export interface RowView {
   text: string;
   tone: Tone;
   symbol: string;
+  /** The word of the zone that holds the row's number, written before its value. */
+  label?: string;
+  /** Set when the row is drawn at the end of the footer line. */
+  place?: "footer";
+}
+
+/** The picture on top of the card, when there is one to show. */
+export interface PictureView {
+  src: string;
+  /** Width over height. */
+  ratio: number;
+  fit: PictureFit;
 }
 
 export interface GaugeModel {
@@ -71,11 +94,21 @@ export interface GaugeModel {
   legend: boolean;
   /** The language numbers were written in, for the numbers the drawing adds. */
   locale?: string;
+  /** Absent with no `picture`, and when none of its addresses can be shown. */
+  picture?: PictureView;
+  /** The status written over the picture. Only with a picture, and not when turned off. */
+  pill?: Status;
 }
 
 const NO_VALUE = "—";
 const DEFAULT_SCALE: Scale = { min: 0, max: 100 };
-const ROW_SYMBOL: Record<Tone, string> = { ok: "●", warn: "◆", bad: "■", neutral: "" };
+const ROW_SYMBOL: Record<Tone, string> = {
+  ok: "●",
+  warn: "◆",
+  bad: "■",
+  info: "◇",
+  neutral: "",
+};
 
 const text = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
@@ -175,8 +208,11 @@ function rowFor(row: RowConfig, state: HaState | undefined, locale: string | und
   const dated = (value: unknown) =>
     row.format && typeof value === "string" ? formatDate(value, row.format, locale) : null;
   let shown: string;
+  /** The row's number, when what it shows is one. */
+  let amount: number | null = null;
   if (row.attribute) {
     const value = state?.attributes?.[row.attribute];
+    amount = Array.isArray(value) ? null : readingOf(value);
     shown = dated(value) ?? attributeText(value, row, unit, locale);
   } else if (raw === undefined) {
     shown = NO_VALUE;
@@ -184,28 +220,52 @@ function rowFor(row: RowConfig, state: HaState | undefined, locale: string | und
     shown = row.map[raw];
   } else {
     const n = readingOf(raw);
+    amount = n;
     shown =
       dated(raw) ??
       (n === null ? humanize(raw) : withUnit(formatNumber(n, row.decimals, locale), unit));
   }
   // Own keys only: a state named `constructor` must not find the object's own methods.
+  const named = raw !== undefined && row.tones && Object.hasOwn(row.tones, raw);
+  // A state the row's `tones` names keeps that tone; otherwise its zones decide.
+  const zone = !named && amount !== null ? rowZone(amount, row.zones) : undefined;
   const tone: Tone =
-    raw !== undefined && row.tones && Object.hasOwn(row.tones, raw) ? row.tones[raw] : "neutral";
-  return {
+    named && row.tones && raw !== undefined ? row.tones[raw] : (zone?.tone ?? "neutral");
+  const view: RowView = {
     entity: row.entity,
     name: row.name ?? text(state?.attributes?.friendly_name) ?? row.entity,
     text: shown,
     tone,
     symbol: ROW_SYMBOL[tone],
   };
+  if (zone?.label) view.label = zone.label;
+  if (row.place) view.place = row.place;
+  return view;
+}
+
+/** The zone that holds a row's number: the first it does not pass, else the last. */
+function rowZone(value: number, zones: ZoneConfig[] | undefined): ZoneConfig | undefined {
+  if (!zones?.length) return undefined;
+  return zones.find((z) => z.to === undefined || value <= z.to) ?? zones[zones.length - 1];
 }
 
 /**
- * A label with its `{n}` or `{name}` filled in, everywhere it appears. The value goes
- * in as written: `$&` in a name is text, not an instruction to String.replace.
+ * A reading's target as the footer writes it: "30 – 60 %". With zones it runs from the
+ * start of the first good zone to the end of the last; with a band alone it is the
+ * band. Zones win, drawn or not, as they do for the status. Empty with neither.
  */
-const fill = (template: string, key: string, value: string) =>
-  template.replaceAll(`{${key}}`, () => value);
+function targetText(entity: EntityConfig, reading: Reading, locale: string | undefined): string {
+  let range: Band | undefined;
+  if (entity.zones) {
+    const good = resolveZones(entity.zones, reading.scale).filter((z) => z.tone === "ok");
+    if (good.length) range = { min: good[0].from, max: good[good.length - 1].to };
+  } else {
+    range = reading.band;
+  }
+  if (!range) return "";
+  const number = (v: number) => formatTick(v, reading.decimals, locale);
+  return withUnit(`${number(range.min)} – ${number(range.max)}`, reading.unit);
+}
 
 /** A ring group says how many readings are out of range, or else how many are close. */
 function groupScope(readings: Reading[], labels: Labels): string | undefined {
@@ -215,11 +275,43 @@ function groupScope(readings: Reading[], labels: Labels): string | undefined {
   return near ? fill(labels.near_limits, "n", String(near)) : undefined;
 }
 
-/** The model one card draws, from its config and the current states. */
+/** A wide card's picture is wide, so it does not take the card's whole height. */
+export const WIDE_RATIO = 21 / 9;
+/** A picture's shape, width over height, when the config gives none. */
+export const RATIO = 4 / 3;
+
+/**
+ * The address of the picture to show: the first that has not failed to load, of each
+ * rule that matches in order, the entity's own picture, and `image`. A rule's tone is
+ * matched against the status the pill would show; its states against its entity's state.
+ */
+function pictureAddress(
+  picture: PictureConfig,
+  tone: ShownTone | undefined,
+  states: Record<string, HaState | undefined>,
+  failed: ReadonlySet<string> | undefined,
+): string | undefined {
+  const matching = picture.rules.filter((rule) => {
+    if (rule.tones && !(tone && rule.tones.includes(tone))) return false;
+    if (!rule.entity) return true;
+    const state = states[rule.entity]?.state;
+    return state !== undefined && (rule.states ?? []).includes(state);
+  });
+  const own = picture.entity ? text(states[picture.entity]?.attributes?.entity_picture) : undefined;
+  return [...matching.map((rule) => rule.image), own, picture.image].find(
+    (address): address is string => address !== undefined && !failed?.has(address),
+  );
+}
+
+/**
+ * The model one card draws, from its config and the current states. `failed` holds the
+ * picture addresses that did not load: they are passed over.
+ */
 export function buildModel(
   config: GaugeConfig,
   states: Record<string, HaState | undefined>,
   locale?: string,
+  failed?: ReadonlySet<string>,
 ): GaugeModel {
   const shared = config.mode === "compare" ? sharedFor(config, states) : undefined;
   const readings = config.entities.map((e) =>
@@ -234,11 +326,18 @@ export function buildModel(
     const diff = formatSigned(r.value - first.value, config.entities[i].decimals, locale);
     return `${diff} ${fill(config.labels.versus, "name", first.name)}`;
   });
-  const scope =
-    config.scope ??
-    (config.mode === "ring" && readings.length > 1
-      ? groupScope(readings, config.labels)
-      : undefined);
+  const pill = config.picture ? pillFor(readings, config.labels) : undefined;
+  // A rule reads the status itself: one reading's own, which may have no word for the
+  // pill to say, or for several the card's as a whole.
+  const tone = readings.length === 1 ? first.status?.tone : pill?.tone;
+  const src = config.picture ? pictureAddress(config.picture, tone, states, failed) : undefined;
+  const pictured = config.picture !== undefined && src !== undefined;
+  // A group's count is in the header's scope. With a picture it is in the pill, or in
+  // the scope when the pill is turned off, for a comparison as for rings.
+  const counted = pictured
+    ? !config.picture?.status && readings.length > 1
+    : config.mode === "ring" && readings.length > 1;
+  const scope = config.scope ?? (counted ? groupScope(readings, config.labels) : undefined);
 
   const model: GaugeModel = {
     mode: config.mode,
@@ -254,7 +353,20 @@ export function buildModel(
     legend: readings.some((r) => r.band !== undefined && r.zones === undefined),
   };
   if (scope) model.scope = scope;
-  if (config.footer) model.footer = config.footer;
+  if (config.footer) {
+    const footer = config.footer.includes("{target}")
+      ? fill(config.footer, "target", targetText(config.entities[0], first, locale)).trim()
+      : config.footer;
+    if (footer) model.footer = footer;
+  }
   if (locale) model.locale = locale;
+  if (config.picture && src !== undefined) {
+    model.picture = {
+      src,
+      ratio: config.picture.aspectRatio ?? (isWide(config) ? WIDE_RATIO : RATIO),
+      fit: config.picture.fit,
+    };
+    if (config.picture.status && pill) model.pill = pill;
+  }
   return model;
 }

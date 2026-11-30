@@ -2,14 +2,14 @@
 // parseConfig throws a sentence naming the option at fault; Home Assistant shows it
 // on the card.
 
-import { DATE_FORMATS, type DateFormat, isPlainColor } from "./format";
+import { DATE_FORMATS, type DateFormat, isPictureAddress, isPlainColor } from "./format";
 import type { Band } from "./scale";
-import { DEFAULT_LABELS, type Labels, type Tone, type ZoneConfig } from "./status";
+import { DEFAULT_LABELS, type Labels, type ShownTone, type Tone, type ZoneConfig } from "./status";
 
 /** The card's name: its custom element tag and the start of its error messages. */
 export const TAG = "instrument-gauge-card";
 
-export type Mode = "semicircle" | "ring" | "compare";
+export type Mode = "semicircle" | "ring" | "compare" | "bar";
 export type ColorScheme = "auto" | "dark" | "light";
 /** What a tap on a reading does. */
 export type TapAction = "more-info" | "none";
@@ -43,6 +43,54 @@ export interface RowConfig {
   tones?: Record<string, Tone>;
   /** Show a state that holds a date as a date, or as a date and time. */
   format?: DateFormat;
+  /** A tone and a word from the row's number: the zone that holds it. No colors. */
+  zones?: ZoneConfig[];
+  /** `footer` draws the row at the end of the footer line, not as a line of its own. */
+  place?: "footer";
+}
+
+export type PictureFit = "cover" | "contain";
+
+/** Another picture, shown while every condition the rule gives holds. */
+export interface PictureRule {
+  image: string;
+  /** The card's status tone must be one of these. */
+  tones?: ShownTone[];
+  /** This entity's state must be one of `states`. */
+  entity?: string;
+  states?: string[];
+}
+
+/** A picture on top of the card. */
+export interface PictureConfig {
+  /** A fixed picture's address. */
+  image?: string;
+  /** An entity whose own picture is shown; `image` stands in when it has none. */
+  entity?: string;
+  /** Width over height. Without it the card picks by its own width. */
+  aspectRatio?: number;
+  fit: PictureFit;
+  /** Whether the status is written over the picture. */
+  status: boolean;
+  rules: PictureRule[];
+}
+
+/** A picture rule as the YAML gives it. */
+export interface RawPictureRule {
+  image?: string;
+  tone?: string | string[];
+  entity?: string;
+  state?: string | number | boolean | (string | number | boolean)[];
+}
+
+/** A picture as the YAML gives it; text alone is its `image`. */
+export interface RawPicture {
+  image?: string;
+  entity?: string;
+  aspect_ratio?: string | number;
+  fit?: string;
+  status?: boolean;
+  rules?: RawPictureRule[];
 }
 
 /** The YAML as written. */
@@ -69,6 +117,7 @@ export interface RawConfig {
   color_scheme?: ColorScheme;
   /** `{ action: more-info }` or `{ action: none }`, as Home Assistant's own cards write it. */
   tap_action?: { action?: string };
+  picture?: string | RawPicture;
 }
 
 /** The YAML checked and filled in. */
@@ -86,13 +135,27 @@ export interface GaugeConfig {
   footer?: string;
   colorScheme: ColorScheme;
   tap: TapAction;
+  picture?: PictureConfig;
 }
 
-const MODES: Mode[] = ["semicircle", "ring", "compare"];
-const TONES: Tone[] = ["ok", "warn", "bad", "neutral"];
+const MODES: Mode[] = ["semicircle", "ring", "compare", "bar"];
+const TONES: Tone[] = ["ok", "warn", "bad", "info", "neutral"];
 const COLOR_SCHEMES: ColorScheme[] = ["auto", "dark", "light"];
 const TAP_ACTIONS: TapAction[] = ["more-info", "none"];
-const MAX_ENTITIES: Record<Mode, number> = { semicircle: 1, ring: 12, compare: 4 };
+const RULE_TONES: ShownTone[] = [...TONES, "off"];
+const FITS: PictureFit[] = ["cover", "contain"];
+const MAX_RULES = 50;
+const MIN_RATIO = 0.2;
+const MAX_RATIO = 5;
+const MAX_ENTITIES: Record<Mode, number> = { semicircle: 1, ring: 12, compare: 4, bar: 1 };
+
+/**
+ * Whether the card wants a whole section's width: a comparison, or a group of more
+ * than two rings. Everything else fits in half of one.
+ */
+export function isWide(config: GaugeConfig): boolean {
+  return config.mode === "compare" || config.entities.length > 2;
+}
 
 const fail = (message: string): never => {
   throw new Error(`${TAG}: ${message}`);
@@ -208,6 +271,17 @@ function formatOf(value: unknown): DateFormat | undefined {
     : fail(`a row's format must be one of ${DATE_FORMATS.join(", ")}`);
 }
 
+function rowZonesOf(value: unknown): ZoneConfig[] | undefined {
+  const zones = zonesOf(value);
+  if (zones?.some((zone) => zone.color !== undefined)) fail("a row's zone takes no color");
+  return zones;
+}
+
+function placeOf(value: unknown): "footer" | undefined {
+  if (value === undefined || value === null) return undefined;
+  return value === "footer" ? value : fail("a row's place must be footer");
+}
+
 function rowOf(raw: unknown): RowConfig {
   if (typeof raw === "string") return { entity: entityId(raw) };
   if (!isObject(raw)) return fail(`"${JSON.stringify(raw)}" is not an entity id`);
@@ -220,6 +294,8 @@ function rowOf(raw: unknown): RowConfig {
     map: recordOf(raw.map, "a row's map", (v) => String(v)),
     tones: recordOf(raw.tones, "a row's tones", toneOf),
     format: formatOf(raw.format),
+    zones: rowZonesOf(raw.zones),
+    place: placeOf(raw.place),
   });
 }
 
@@ -232,6 +308,97 @@ function labelsOf(value: unknown): Labels {
     if (text !== undefined) labels[key] = text;
   }
   return labels;
+}
+
+function addressOf(value: unknown, what: string): string {
+  return typeof value === "string" && isPictureAddress(value)
+    ? value
+    : fail(`${what} must be a path or an https address`);
+}
+
+/** `4:3`, `4/3`, `4x3` or a number: width over height. */
+function aspectOf(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  let ratio = Number.NaN;
+  if (typeof value === "number") ratio = value;
+  else if (typeof value === "string") {
+    const parts = /^\s*(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)\s*$/i.exec(value);
+    ratio = parts ? Number(parts[1]) / Number(parts[2]) : Number(value.trim() || Number.NaN);
+  }
+  // Past these the frame is a hair, or taller than any screen.
+  return Number.isFinite(ratio) && ratio >= MIN_RATIO && ratio <= MAX_RATIO
+    ? ratio
+    : fail("picture.aspect_ratio must be a shape such as 4:3, from 1:5 to 5:1");
+}
+
+/** One value or a list of them, as a list. */
+const listOf = (value: unknown): unknown[] =>
+  value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
+
+/** A state as text. YAML reads a bare `on` or `off` as true or false. */
+function stateText(value: unknown): string {
+  if (typeof value === "boolean") return value ? "on" : "off";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  return fail("a picture rule's state must be text");
+}
+
+function ruleOf(raw: unknown): PictureRule {
+  if (!isObject(raw)) return fail("each picture rule must be { image, tone, entity, state }");
+  const image = addressOf(raw.image, "a picture rule's image");
+  const tones = listOf(raw.tone).map((written) => {
+    // YAML reads a bare `off` as false.
+    const tone = written === false ? "off" : written;
+    return RULE_TONES.includes(tone as ShownTone)
+      ? (tone as ShownTone)
+      : fail(`a picture rule's tone must be one of ${RULE_TONES.join(", ")}`);
+  });
+  const entity = raw.entity === undefined || raw.entity === null ? undefined : entityId(raw.entity);
+  const states = listOf(raw.state).map(stateText);
+  // An entity with no state to match, or a state with no entity, is half a condition.
+  if (Boolean(entity) !== states.length > 0 || (!tones.length && !entity)) {
+    fail("a picture rule needs a tone or an entity with a state");
+  }
+  return compact({
+    image,
+    tones: tones.length ? tones : undefined,
+    entity,
+    states: states.length ? states : undefined,
+  });
+}
+
+/** Text an option holds, or undefined when it is missing or was emptied in the form. */
+const filled = (value: unknown): unknown =>
+  value === undefined || value === null || value === "" ? undefined : value;
+
+/**
+ * The picture, or undefined for none. A picture with no image, no entity and no rules
+ * is none: the form's Picture group can hold only a fit or a status, or an address that
+ * was emptied, and that must not be an error on the card.
+ */
+function pictureOf(value: unknown): PictureConfig | undefined {
+  if (filled(value) === undefined) return undefined;
+  const raw = typeof value === "string" ? { image: value } : value;
+  if (!isObject(raw)) return fail("picture must be an address or a list of options");
+  if (raw.rules !== undefined && raw.rules !== null && !Array.isArray(raw.rules)) {
+    fail("picture.rules must be a list");
+  }
+  const rules = ((raw.rules as unknown[] | undefined) ?? []).map(ruleOf);
+  if (rules.length > MAX_RULES) fail(`picture.rules holds at most ${MAX_RULES} rules`);
+  const fit = raw.fit ?? "cover";
+  if (!FITS.includes(fit as PictureFit)) fail("picture.fit must be cover or contain");
+  const status = raw.status ?? true;
+  if (typeof status !== "boolean") fail("picture.status must be true or false");
+  const image = filled(raw.image);
+  const entity = filled(raw.entity);
+  const picture = compact({
+    image: image === undefined ? undefined : addressOf(image, "picture.image"),
+    entity: entity === undefined ? undefined : entityId(entity),
+    aspectRatio: aspectOf(filled(raw.aspect_ratio)),
+    fit: fit as PictureFit,
+    status: status as boolean,
+    rules,
+  });
+  return picture.image || picture.entity || rules.length ? picture : undefined;
 }
 
 /** A tap opens the entity's more-info dialog unless the config turns that off. */
@@ -292,6 +459,10 @@ export function parseConfig(raw: RawConfig | undefined): GaugeConfig {
   }
   const tap = tapOf(raw.tap_action);
   if (raw.rows !== undefined && !Array.isArray(raw.rows)) fail("rows must be a list");
+  const rows = (raw.rows ?? []).map(rowOf);
+  if (rows.filter((row) => row.place === "footer").length > 1) {
+    fail("only one row may be placed in the footer");
+  }
   const showZones = raw.show_zones ?? true;
   if (typeof showZones !== "boolean") fail("show_zones must be true or false");
   const columns = raw.columns;
@@ -304,7 +475,7 @@ export function parseConfig(raw: RawConfig | undefined): GaugeConfig {
     entities,
     name: optionalText(raw.name, "name"),
     scope: optionalText(raw.scope, "scope"),
-    rows: (raw.rows ?? []).map(rowOf),
+    rows,
     near,
     showZones,
     labels: labelsOf(raw.labels),
@@ -312,5 +483,6 @@ export function parseConfig(raw: RawConfig | undefined): GaugeConfig {
     footer: optionalText(raw.footer, "footer"),
     colorScheme,
     tap,
+    picture: pictureOf(raw.picture),
   });
 }

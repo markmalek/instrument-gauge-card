@@ -165,6 +165,68 @@ export function isPlainColor(color: string): boolean {
   return /^[#a-zA-Z0-9(),.%\s-]+$/.test(color) && !/url\s*\(/i.test(color);
 }
 
+/**
+ * Pages that are nobody's: what an address with no scheme of its own is read against.
+ *
+ * More than one site, because an address may name a site (`//host/x`), and it then goes
+ * to that site from any page. Read against one page, an address naming that very page's
+ * site would look as if it had stayed put. No address can name them all, so one that
+ * lands on each page's own site is one that follows whatever page it is on.
+ *
+ * Plain http, because there an address that leaves the site also leaves https. And one
+ * over https, because an address may lean on the page's scheme: a bare `http:` is a
+ * path on an http page and nothing at all on an https one, so it follows only some.
+ */
+export const PLACEHOLDER_PAGES = [
+  "http://one.invalid/a/b/",
+  "http://two.invalid/c/d/",
+  "https://three.invalid/e/f/",
+] as const;
+
+const PLACEHOLDER_ORIGINS = PLACEHOLDER_PAGES.map((page) => new URL(page).origin);
+
+/** An address as a browser reads it on a page; null when it cannot be read. */
+function read(address: string, page: string): URL | null {
+  try {
+    return new URL(address, page);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether text may be a picture's address: a path on the dashboard's own site, or an
+ * address written with `https://`. Anything else is not: the card loads a picture from
+ * nowhere a config did not plainly name.
+ *
+ * The address is read the way a browser reads it, not matched against a pattern. A
+ * browser drops tabs and line breaks and takes a backslash for a slash, so `/\host/x`
+ * and a tab inside `java script:` are not what they look like: only the browser's own
+ * reading says where a picture would be fetched from.
+ *
+ * And it must mean one thing on every page. `https:host/x`, with no slashes, is another
+ * site on an http page and a path on an https one: the same config would show two
+ * different pictures, depending on how the dashboard was reached.
+ */
+export function isPictureAddress(text: string): boolean {
+  const address = text.trim();
+  if (address === "") return false;
+  const loads: URL[] = [];
+  for (const page of PLACEHOLDER_PAGES) {
+    const loaded = read(text, page);
+    // An address a browser cannot read on some page is no address.
+    if (!loaded) return false;
+    loads.push(loaded);
+  }
+  // A path: on every page it stays on that page's own site.
+  if (loads.every((loaded, i) => loaded.origin === PLACEHOLDER_ORIGINS[i])) return true;
+  // Or an https address, written as one, that is the very same address from every page.
+  return (
+    /^https:\/\//i.test(address) &&
+    loads.every((loaded) => loaded.protocol === "https:" && loaded.href === loads[0].href)
+  );
+}
+
 /** Text made safe to place in HTML, as content or inside a quoted attribute. */
 export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ESCAPES[c]);

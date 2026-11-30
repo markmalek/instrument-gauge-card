@@ -193,3 +193,59 @@ test("a sensor with no reading is gray", () => {
   assert.match(rules, /\[data-tone="off"\] \{ --gc-tone: var\(--gauge-off\); \}/);
   assert.match(rules, /\[data-off\] \.gc-value \{ color: var\(--gauge-muted\); \}/);
 });
+
+test("a picture's pill is solid and takes its tone's text color", () => {
+  const rules = STYLES.split("/* card */")[1];
+  // It floats on a picture, so it is the card's own color, never a see-through wash.
+  assert.match(rules, /\.gc-pill \{[^}]*background: var\(--gauge-card\);/);
+  for (const [tone, color] of [
+    ["ok", "ok-text"],
+    ["warn", "warn-text"],
+    ["bad", "bad-text"],
+    ["info", "hi"],
+  ]) {
+    assert.match(
+      rules,
+      new RegExp(
+        `\\.gc-pill\\[data-tone="${tone}"\\][^{]*\\{ color: var\\(--gauge-${color}\\); \\}`,
+      ),
+      tone,
+    );
+  }
+});
+
+test("pictures fade, and not for a reader who asks for less motion", () => {
+  const rules = STYLES.split("/* card */")[1];
+  assert.match(rules, /\.gc-img \{[^}]*opacity: 0;[^}]*transition: opacity 0\.4s/);
+  assert.match(rules, /\.gc-img\[data-front\] \{ opacity: 1; \}/);
+  assert.match(
+    rules,
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.gc-img \{ transition: none; \}/,
+  );
+  assert.match(rules, /\.gc-img\[data-fit="contain"\] \{ object-fit: contain; \}/);
+});
+
+test("a picture reaches the card's edges at either padding", () => {
+  const rules = STYLES.split("/* card */")[1];
+  // The picture pulls out by the card's own side padding, which a narrow card shrinks.
+  const side = (block: string) => block.match(/\.gc \{[^}]*padding: [^;]*;/)?.[0] ?? "";
+  const pull = (block: string) =>
+    block.match(/\.gc \.gc-picture \{[^}]*margin-inline: calc\((var\([^)]*\)) \* -1\);/)?.[1];
+  const narrow = rules.slice(rules.indexOf("@container gc (max-width: 300px)"));
+  const wide = rules.slice(0, rules.indexOf("@container gc (max-width: 300px)"));
+  assert.ok(pull(wide) && side(wide).includes(` ${pull(wide)} `), "wide");
+  assert.ok(pull(narrow) && side(narrow).includes(` ${pull(narrow)} `), "narrow");
+});
+
+test("a footer row under a finger keeps the space between its symbol and its word", () => {
+  const rules = STYLES.split("/* card */")[1];
+  // As a flex box, for its height, it would drop the space after the symbol: a gap holds it.
+  assert.match(rules, /\.gc-foot-row\[data-entity\] \{[^}]*display: inline-flex;[^}]*gap: 1ch;/);
+});
+
+test("under a picture the scope follows the name, and the value keeps to the line's end", () => {
+  const rules = STYLES.split("/* card */")[1];
+  // A name that grew to fill the line would push the scope to the far side.
+  assert.match(rules, /\.gc-title-name \{ flex: 0 1 auto;/);
+  assert.match(rules, /\.gc-title-value \{[^}]*margin-inline-start: auto;/);
+});
