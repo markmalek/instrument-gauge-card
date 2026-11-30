@@ -9,6 +9,7 @@ import {
   humanize,
   isPictureAddress,
   isPlainColor,
+  PLACEHOLDER_PAGES,
   readingOf,
 } from "./format";
 
@@ -168,15 +169,31 @@ test("a picture address is a path or an https address, and nothing else", () => 
     "/\t/x.test/p.png",
     // A scheme and nothing a browser can load.
     "https://",
+    // A scheme that leans on the page's own: a path on an http page, nothing on https.
+    "http:",
+    "http:?x",
   ]) {
     assert.equal(isPictureAddress(bad), false, bad);
   }
 });
 
-test("an accepted picture address stays on the dashboard's own site, or is https", () => {
+test("an accepted picture address follows whatever site the dashboard is on, or is https", () => {
   // Whatever the check lets through, a browser must load from the page's own site or
-  // over https: here the page is a dashboard served over plain http.
-  const page = "http://ha.test:8123/lovelace/0";
+  // over https, on any dashboard: here two, served over plain http from different hosts.
+  // An address that names a site of its own goes to that site from both, so it cannot
+  // follow either, including when the site it names is one the check itself uses.
+  const dashboards = ["http://ha.test:8123/lovelace/0", "http://home.example:8123/plants/indoor"];
+  const named = PLACEHOLDER_PAGES.flatMap((page) => {
+    const { host } = new URL(page);
+    return [
+      `//${host}/p.png`,
+      `/\\${host}/p.png`,
+      `\\\\${host}/p.png`,
+      `//${host.toUpperCase()}:80/p.png`,
+      `//user@${host}/p.png`,
+    ];
+  });
+  assert.ok(named.length >= 10, "the check reads an address against more than one page");
   for (const address of [
     "/local/p.jpg",
     "assets/p.png",
@@ -186,18 +203,28 @@ test("an accepted picture address stays on the dashboard's own site, or is https
     "/api/image_proxy/image.x?token=a:b",
     "https://example.com/p.jpg",
     "HTTPS://example.com/p.jpg",
+    "https:example.com/p.jpg",
     "/\\x.test/p.png",
     "\\\\x.test/p.png",
     "//x.test/p.png",
+    "//page.invalid/p.png",
     "http://x.test/p.png",
+    "http:x.test/p.png",
     "x.test:80/p.png",
+    ...named,
   ]) {
     if (!isPictureAddress(address)) continue;
-    const loaded = new URL(address, page);
-    assert.ok(
-      loaded.origin === "http://ha.test:8123" || loaded.protocol === "https:",
-      `${address} would load ${loaded.href}`,
-    );
+    for (const dashboard of dashboards) {
+      const loaded = new URL(address, dashboard);
+      assert.ok(
+        loaded.origin === new URL(dashboard).origin || loaded.protocol === "https:",
+        `${address} would load ${loaded.href} on ${dashboard}`,
+      );
+    }
+  }
+  // An address that names any site without https is refused outright.
+  for (const address of [...named, "//page.invalid/p.png"]) {
+    assert.equal(isPictureAddress(address), false, address);
   }
   // The ordinary ones are still accepted.
   for (const ok of [
@@ -208,4 +235,57 @@ test("an accepted picture address stays on the dashboard's own site, or is https
   ]) {
     assert.equal(isPictureAddress(ok), true, ok);
   }
+});
+
+test("no address built from awkward pieces gets past the check to another site", () => {
+  // Every address of up to four of these pieces. Whatever is accepted must, on each of
+  // these dashboards, load from the dashboard's own site or over https.
+  const pieces = [
+    "/",
+    "\\",
+    "//",
+    ":",
+    "@",
+    "\t",
+    "\n",
+    " ",
+    "..",
+    "?",
+    "#",
+    "http",
+    "https",
+    "javascript",
+    "x.test",
+    "p.png",
+    ...PLACEHOLDER_PAGES.map((page) => new URL(page).host),
+  ];
+  const dashboards = [
+    "http://ha.test:8123/lovelace/0",
+    "https://home.example/plants/indoor",
+    `http://${new URL(PLACEHOLDER_PAGES[0]).host}:8123/x`,
+  ];
+  const origins = dashboards.map((dashboard) => new URL(dashboard).origin);
+  let accepted = 0;
+  const check = (address: string) => {
+    if (!isPictureAddress(address)) return;
+    accepted++;
+    dashboards.forEach((dashboard, i) => {
+      // An accepted address is one a browser can read on any dashboard.
+      if (!URL.canParse(address, dashboard)) {
+        assert.fail(`${JSON.stringify(address)} cannot be read on ${dashboard}`);
+      }
+      const loaded = new URL(address, dashboard);
+      if (loaded.origin !== origins[i] && loaded.protocol !== "https:") {
+        assert.fail(`${JSON.stringify(address)} would load ${loaded.href} on ${dashboard}`);
+      }
+    });
+  };
+  const build = (address: string, depth: number) => {
+    if (address) check(address);
+    if (depth === 4) return;
+    for (const piece of pieces) build(address + piece, depth + 1);
+  };
+  build("", 0);
+  // The search is not empty: plenty of ordinary paths are among them.
+  assert.ok(accepted > 1000, `${accepted} addresses were accepted`);
 });

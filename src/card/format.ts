@@ -166,12 +166,22 @@ export function isPlainColor(color: string): boolean {
 }
 
 /**
- * A page that is nobody's, served over plain http: what an address with no scheme is
- * read against. Plain http is the case that matters, since there an address that
- * leaves the site also leaves https.
+ * Pages that are nobody's: what an address with no scheme of its own is read against.
+ *
+ * More than one site, because an address may name a site (`//host/x`), and it then goes
+ * to that site from any page. Read against one page, an address naming that very page's
+ * site would look as if it had stayed put. No address can name them all, so one that
+ * lands on each page's own site is one that follows whatever page it is on.
+ *
+ * Plain http, because there an address that leaves the site also leaves https. And one
+ * over https, because an address may lean on the page's scheme: a bare `http:` is a
+ * path on an http page and nothing at all on an https one, so it follows only some.
  */
-const PAGE = "http://page.invalid/a/b/";
-const PAGE_ORIGIN = new URL(PAGE).origin;
+export const PLACEHOLDER_PAGES = [
+  "http://one.invalid/a/b/",
+  "http://two.invalid/c/d/",
+  "https://three.invalid/e/f/",
+] as const;
 
 /** An address as a browser reads it, against a page or alone; null when it cannot. */
 function read(address: string, page?: string): URL | null {
@@ -197,8 +207,9 @@ export function isPictureAddress(text: string): boolean {
   // An address that stands alone names its own scheme: only https is taken.
   const alone = read(text);
   if (alone) return alone.protocol === "https:";
-  // Any other is read against the page it is on, and must stay on that page's site.
-  return read(text, PAGE)?.origin === PAGE_ORIGIN;
+  // Any other is read against a page, and must stay on that page's site whichever
+  // page it is.
+  return PLACEHOLDER_PAGES.every((page) => read(text, page)?.origin === new URL(page).origin);
 }
 
 /** Text made safe to place in HTML, as content or inside a quoted attribute. */

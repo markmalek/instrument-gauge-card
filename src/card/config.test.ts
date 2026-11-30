@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isWide, parseConfig } from "./config";
+import { PLACEHOLDER_PAGES } from "./format";
 
 test("one entity is a ring with the default words", () => {
   const c = parseConfig({ type: "custom:instrument-gauge-card", entity: "sensor.room_humidity" });
@@ -380,4 +381,46 @@ test("a picture address that a browser reads as another site is refused, in a ru
   }).picture;
   assert.equal(ok?.image, "/local/p.jpg");
   assert.equal(ok?.rules[0].image, "https://example.com/dry.jpg");
+});
+
+test("a picture address that names a site is refused whichever site it names", () => {
+  // The check reads an address against pages of its own. Naming one of those pages
+  // must not make an address look like a path on the dashboard.
+  const hosts = [...PLACEHOLDER_PAGES.map((page) => new URL(page).host), "page.invalid", "x.test"];
+  for (const host of hosts) {
+    for (const address of [`//${host}/p.png`, `/\\${host}/p.png`]) {
+      assert.throws(
+        () => parseConfig({ entity: "s.a", picture: address }),
+        /picture.image must be a path or an https address/,
+        address,
+      );
+      assert.throws(
+        () => parseConfig({ entity: "s.a", picture: { image: address } }),
+        /picture.image must be a path or an https address/,
+        address,
+      );
+      assert.throws(
+        () =>
+          parseConfig({
+            entity: "s.a",
+            picture: { image: "/local/p.jpg", rules: [{ image: address, tone: "bad" }] },
+          }),
+        /a picture rule's image must be a path or an https address/,
+        address,
+      );
+    }
+  }
+  // Ordinary paths pass, and a browser loads them from the dashboard they are on.
+  const picture = parseConfig({
+    entity: "s.a",
+    picture: { image: "/local/p.jpg", rules: [{ image: "plants/dry.jpg", tone: "bad" }] },
+  }).picture;
+  for (const dashboard of [
+    "http://ha.test:8123/lovelace/0",
+    "https://home.example/plants/indoor",
+  ]) {
+    for (const address of [picture?.image ?? "", picture?.rules[0].image ?? ""]) {
+      assert.equal(new URL(address, dashboard).origin, new URL(dashboard).origin, address);
+    }
+  }
 });
