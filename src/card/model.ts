@@ -1,13 +1,23 @@
 // What one card shows, from its config and the entities' current states. Nothing here
 // knows about HTML: render.ts draws the model.
 
-import type { EntityConfig, GaugeConfig, Mode, RowConfig } from "./config";
+import {
+  type EntityConfig,
+  type GaugeConfig,
+  isWide,
+  type Mode,
+  type PictureConfig,
+  type PictureFit,
+  type RowConfig,
+} from "./config";
 import { formatDate, formatNumber, formatSigned, formatTick, humanize, readingOf } from "./format";
 import { autoScale, type Band, fraction, type Scale } from "./scale";
 import {
   bandStatus,
+  fill,
   type Labels,
   offStatus,
+  pillFor,
   resolveZones,
   type ShownTone,
   type Status,
@@ -59,6 +69,14 @@ export interface RowView {
   place?: "footer";
 }
 
+/** The picture on top of the card, when there is one to show. */
+export interface PictureView {
+  src: string;
+  /** Width over height. */
+  ratio: number;
+  fit: PictureFit;
+}
+
 export interface GaugeModel {
   mode: Mode;
   label: string;
@@ -76,6 +94,10 @@ export interface GaugeModel {
   legend: boolean;
   /** The language numbers were written in, for the numbers the drawing adds. */
   locale?: string;
+  /** Absent with no `picture`, and when none of its addresses can be shown. */
+  picture?: PictureView;
+  /** The status written over the picture. Only with a picture, and not when turned off. */
+  pill?: Status;
 }
 
 const NO_VALUE = "—";
@@ -228,13 +250,6 @@ function rowZone(value: number, zones: ZoneConfig[] | undefined): ZoneConfig | u
 }
 
 /**
- * A label with its `{n}` or `{name}` filled in, everywhere it appears. The value goes
- * in as written: `$&` in a name is text, not an instruction to String.replace.
- */
-const fill = (template: string, key: string, value: string) =>
-  template.replaceAll(`{${key}}`, () => value);
-
-/**
  * A reading's target as the footer writes it: "30 – 60 %". With zones it runs from the
  * start of the first good zone to the end of the last; with a band alone it is the
  * band. Zones win, drawn or not, as they do for the status. Empty with neither.
@@ -260,11 +275,42 @@ function groupScope(readings: Reading[], labels: Labels): string | undefined {
   return near ? fill(labels.near_limits, "n", String(near)) : undefined;
 }
 
-/** The model one card draws, from its config and the current states. */
+/** A wide card's picture is wide, so it does not take the card's whole height. */
+const WIDE_RATIO = 21 / 9;
+const RATIO = 4 / 3;
+
+/**
+ * The address of the picture to show: the first that has not failed to load, of each
+ * rule that matches in order, the entity's own picture, and `image`. A rule's tone is
+ * matched against the status the pill would show; its states against its entity's state.
+ */
+function pictureAddress(
+  picture: PictureConfig,
+  tone: ShownTone | undefined,
+  states: Record<string, HaState | undefined>,
+  failed: ReadonlySet<string> | undefined,
+): string | undefined {
+  const matching = picture.rules.filter((rule) => {
+    if (rule.tones && !(tone && rule.tones.includes(tone))) return false;
+    if (!rule.entity) return true;
+    const state = states[rule.entity]?.state;
+    return state !== undefined && (rule.states ?? []).includes(state);
+  });
+  const own = picture.entity ? text(states[picture.entity]?.attributes?.entity_picture) : undefined;
+  return [...matching.map((rule) => rule.image), own, picture.image].find(
+    (address): address is string => address !== undefined && !failed?.has(address),
+  );
+}
+
+/**
+ * The model one card draws, from its config and the current states. `failed` holds the
+ * picture addresses that did not load: they are passed over.
+ */
 export function buildModel(
   config: GaugeConfig,
   states: Record<string, HaState | undefined>,
   locale?: string,
+  failed?: ReadonlySet<string>,
 ): GaugeModel {
   const shared = config.mode === "compare" ? sharedFor(config, states) : undefined;
   const readings = config.entities.map((e) =>
@@ -279,11 +325,17 @@ export function buildModel(
     const diff = formatSigned(r.value - first.value, config.entities[i].decimals, locale);
     return `${diff} ${fill(config.labels.versus, "name", first.name)}`;
   });
-  const scope =
-    config.scope ??
-    (config.mode === "ring" && readings.length > 1
-      ? groupScope(readings, config.labels)
-      : undefined);
+  const pill = config.picture ? pillFor(readings, config.labels) : undefined;
+  const src = config.picture
+    ? pictureAddress(config.picture, pill?.tone, states, failed)
+    : undefined;
+  const pictured = config.picture !== undefined && src !== undefined;
+  // A group's count is in the header's scope. With a picture it is in the pill, or in
+  // the scope when the pill is turned off, for a comparison as for rings.
+  const counted = pictured
+    ? !config.picture?.status && readings.length > 1
+    : config.mode === "ring" && readings.length > 1;
+  const scope = config.scope ?? (counted ? groupScope(readings, config.labels) : undefined);
 
   const model: GaugeModel = {
     mode: config.mode,
@@ -306,5 +358,13 @@ export function buildModel(
     if (footer) model.footer = footer;
   }
   if (locale) model.locale = locale;
+  if (config.picture && src !== undefined) {
+    model.picture = {
+      src,
+      ratio: config.picture.aspectRatio ?? (isWide(config) ? WIDE_RATIO : RATIO),
+      fit: config.picture.fit,
+    };
+    if (config.picture.status && pill) model.pill = pill;
+  }
   return model;
 }

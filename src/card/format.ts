@@ -165,6 +165,19 @@ export function isPlainColor(color: string): boolean {
   return /^[#a-zA-Z0-9(),.%\s-]+$/.test(color) && !/url\s*\(/i.test(color);
 }
 
+/**
+ * Whether text may be a picture's address: a path, on this site or relative to the
+ * page, or an https address. Anything with another scheme (`http:`, `data:`,
+ * `javascript:`) is not: the card loads a picture from nowhere a config did not plainly
+ * name.
+ */
+export function isPictureAddress(text: string): boolean {
+  if (text.trim() === "") return false;
+  if (/^https:\/\//i.test(text)) return true;
+  // A scheme is letters before the first colon, with no slash or query mark before it.
+  return !/^[a-z][a-z0-9+.-]*:/i.test(text.trim());
+}
+
 /** Text made safe to place in HTML, as content or inside a quoted attribute. */
 export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ESCAPES[c]);

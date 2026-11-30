@@ -7,6 +7,7 @@ import {
   formatSigned,
   formatTick,
   humanize,
+  isPictureAddress,
   isPlainColor,
   readingOf,
 } from "./format";
@@ -133,5 +134,27 @@ test("a plain color is a name, a hex value, a function or a theme variable", () 
   }
   for (const color of ["red; color: blue", 'red"', "url(x)", "URL (x)", "a:b", "<b>", ""]) {
     assert.equal(isPlainColor(color), false, color);
+  }
+});
+
+test("a picture address is a path or an https address, and nothing else", () => {
+  for (const ok of [
+    "/local/p.jpg",
+    "assets/p.png",
+    "../p.webp",
+    "https://example.com/p.jpg",
+    "/api/image_proxy/image.x?token=a:b",
+  ]) {
+    assert.equal(isPictureAddress(ok), true, ok);
+  }
+  for (const bad of [
+    "",
+    "javascript:alert(1)",
+    "http://x.test/p.png",
+    "data:image/png;base64,AAAA",
+    "JaVaScRiPt:x",
+    "file:///etc/passwd",
+  ]) {
+    assert.equal(isPictureAddress(bad), false, bad);
   }
 });

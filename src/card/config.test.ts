@@ -235,3 +235,89 @@ test("a bar shows one entity, at half a section", () => {
   assert.equal(isWide(parseConfig({ entities: ["s.a", "s.b"] })), false);
   assert.equal(isWide(parseConfig({ entities: ["s.a", "s.b", "s.c"] })), true);
 });
+
+test("a picture is an address, or an address with a shape, a fit and a status", () => {
+  assert.deepEqual(parseConfig({ entity: "s.a", picture: "/local/p.jpg" }).picture, {
+    image: "/local/p.jpg",
+    fit: "cover",
+    status: true,
+    rules: [],
+  });
+  const full = parseConfig({
+    entity: "s.a",
+    picture: { entity: "image.plant", aspect_ratio: "21/9", fit: "contain", status: false },
+  }).picture;
+  assert.deepEqual(full, {
+    entity: "image.plant",
+    aspectRatio: 21 / 9,
+    fit: "contain",
+    status: false,
+    rules: [],
+  });
+  const ratio = (aspect_ratio: unknown) =>
+    parseConfig({ entity: "s.a", picture: { image: "/p.jpg", aspect_ratio } as never }).picture
+      ?.aspectRatio;
+  assert.equal(ratio("4:3"), 4 / 3);
+  assert.equal(ratio("3x4"), 3 / 4);
+  assert.equal(ratio(1.5), 1.5);
+  assert.equal(ratio("1.5"), 1.5);
+  assert.equal(parseConfig({ entity: "s.a" }).picture, undefined);
+});
+
+test("a picture that cannot be right is refused with the reason", () => {
+  const picture = (value: unknown) => () => parseConfig({ entity: "s.a", picture: value as never });
+  for (const bad of ["javascript:alert(1)", "http://x.test/p.png", "data:image/png;base64,AAAA"]) {
+    assert.throws(picture(bad), /picture.image must be a path or an https address/);
+  }
+  assert.throws(picture({}), /picture needs an image or an entity/);
+  assert.throws(picture(7), /picture must be an address or a list of options/);
+  assert.throws(picture({ image: "/p.jpg", aspect_ratio: "wide" }), /picture.aspect_ratio/);
+  assert.throws(picture({ image: "/p.jpg", aspect_ratio: "4:0" }), /picture.aspect_ratio/);
+  assert.throws(picture({ image: "/p.jpg", aspect_ratio: -1 }), /picture.aspect_ratio/);
+  assert.throws(
+    picture({ image: "/p.jpg", fit: "stretch" }),
+    /picture.fit must be cover or contain/,
+  );
+  assert.throws(picture({ image: "/p.jpg", status: "no" }), /picture.status must be true or false/);
+  assert.throws(picture({ entity: "plant" }), /is not an entity id/);
+});
+
+test("picture rules: an image with a tone, an entity's state, or both", () => {
+  const rules = parseConfig({
+    entity: "s.a",
+    picture: {
+      rules: [
+        { image: "/a.webp", tone: "bad", entity: "sun.sun", state: "below_horizon" },
+        { image: "/b.webp", tone: ["bad", "off"] },
+        { image: "/c.webp", entity: "switch.lamp", state: [true, "dim", 2] },
+      ],
+    },
+  }).picture?.rules;
+  assert.deepEqual(rules, [
+    { image: "/a.webp", tones: ["bad"], entity: "sun.sun", states: ["below_horizon"] },
+    { image: "/b.webp", tones: ["bad", "off"] },
+    { image: "/c.webp", entity: "switch.lamp", states: ["on", "dim", "2"] },
+  ]);
+  const rule = (value: unknown) => () =>
+    parseConfig({ entity: "s.a", picture: { rules: [value] } as never });
+  const needs = /a picture rule needs a tone or an entity with a state/;
+  assert.throws(rule({ image: "/x.webp" }), needs);
+  assert.throws(rule({ image: "/x.webp", entity: "sun.sun" }), needs);
+  assert.throws(rule({ image: "/x.webp", state: "on" }), needs);
+  assert.throws(
+    rule({ image: "http://x/y.png", tone: "bad" }),
+    /must be a path or an https address/,
+  );
+  assert.throws(rule({ tone: "bad" }), /must be a path or an https address/);
+  assert.throws(rule({ image: "/x.webp", tone: "red" }), /tone must be one of/);
+  assert.throws(rule("/x.webp"), /each picture rule must be/);
+  assert.throws(
+    () => parseConfig({ entity: "s.a", picture: { rules: "x" } as never }),
+    /picture.rules must be a list/,
+  );
+  const many = Array.from({ length: 51 }, () => ({ image: "/x.webp", tone: "bad" }));
+  assert.throws(
+    () => parseConfig({ entity: "s.a", picture: { rules: many } as never }),
+    /at most 50 rules/,
+  );
+});

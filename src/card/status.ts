@@ -172,6 +172,51 @@ function symbolFor(zones: Zone[], i: number): string {
   return SYMBOL.other;
 }
 
+/**
+ * A label with its `{n}` or `{name}` filled in, everywhere it appears. The value goes
+ * in as written: `$&` in a name is text, not an instruction to String.replace.
+ */
+export const fill = (template: string, key: string, value: string) =>
+  template.replaceAll(`{${key}}`, () => value);
+
+/**
+ * The status a card with a picture writes over it. One reading: its own status. Several:
+ * the card's as a whole, the first of these that applies: how many are out of range,
+ * how many are near a limit, that one has no reading, an info reading's own word, or
+ * that all is in range. Nothing when no reading has a status to tell.
+ */
+export function pillFor(readings: { status?: Status }[], labels: Labels): Status | undefined {
+  const statuses = readings.flatMap((r) => (r.status ? [r.status] : []));
+  if (readings.length <= 1) {
+    const only = statuses[0];
+    return only && (only.label || only.symbol) ? only : undefined;
+  }
+  const bad = statuses.filter((status) => status.tone === "bad");
+  if (bad.length) {
+    const shared = bad.every((status) => status.symbol === bad[0].symbol);
+    return {
+      tone: "bad",
+      symbol: shared && bad[0].symbol ? bad[0].symbol : SYMBOL.other,
+      label: fill(labels.out_of_range, "n", String(bad.length)),
+    };
+  }
+  const warn = statuses.filter((status) => status.tone === "warn").length;
+  if (warn) {
+    return {
+      tone: "warn",
+      symbol: SYMBOL.warn,
+      label: fill(labels.near_limits, "n", String(warn)),
+    };
+  }
+  if (statuses.some((status) => status.tone === "off")) return offStatus(labels.unavailable);
+  const info = statuses.find((status) => status.tone === "info");
+  if (info) return info;
+  if (statuses.some((status) => status.tone === "ok")) {
+    return { tone: "ok", symbol: SYMBOL.ok, label: labels.in_range };
+  }
+  return undefined;
+}
+
 const RANK: Record<ShownTone, number> = {
   neutral: 0,
   ok: 1,

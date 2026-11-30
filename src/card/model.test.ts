@@ -23,6 +23,14 @@ const STATES: Record<string, HaState> = {
   "binary_sensor.gen": st("off"),
   "sensor.batt": st("1.1", { unit_of_measurement: "V" }),
   "sensor.soil": st("37", { unit_of_measurement: "%", friendly_name: "Monstera" }),
+  "sensor.dry": st("12", { unit_of_measurement: "%" }),
+  "sensor.over": st("120", { unit_of_measurement: "%" }),
+  "image.plant": st("2026-11-29T00:00:00", {
+    entity_picture: "/api/image_proxy/image.plant?token=abc",
+  }),
+  "image.none": st("unknown"),
+  "sun.sun": st("below_horizon"),
+  "switch.lamp": st("on"),
   "sensor.batt_ok": st("1.6", { unit_of_measurement: "V" }),
 };
 const model = (raw: RawConfig) => buildModel(parseConfig(raw), STATES, "en-US");
@@ -381,4 +389,165 @@ test("a footer with no {target} is written as it is", () => {
     model({ entity: "sensor.soil", footer: "Refilled {n} times" }).footer,
     "Refilled {n} times",
   );
+});
+
+const PLANT: RawConfig = {
+  mode: "bar",
+  name: "Monstera",
+  entity: "sensor.soil",
+  min: 0,
+  max: 100,
+  zones: PLANT_ZONES,
+};
+const pictured = (picture: unknown, failed?: Set<string>, extra: RawConfig = {}) =>
+  buildModel(parseConfig({ ...PLANT, ...extra, picture } as RawConfig), STATES, "en-US", failed);
+
+test("a picture comes from its entity, then its image, and has a shape", () => {
+  assert.deepEqual(pictured("/local/p.jpg").picture, {
+    src: "/local/p.jpg",
+    ratio: 4 / 3,
+    fit: "cover",
+  });
+  assert.equal(
+    pictured({ entity: "image.plant", image: "/local/p.jpg" }).picture?.src,
+    "/api/image_proxy/image.plant?token=abc",
+  );
+  assert.equal(
+    pictured({ entity: "image.none", image: "/local/p.jpg" }).picture?.src,
+    "/local/p.jpg",
+  );
+  assert.equal(
+    pictured({ entity: "image.gone", image: "/local/p.jpg" }).picture?.src,
+    "/local/p.jpg",
+  );
+  assert.deepEqual(pictured({ image: "/p.jpg", aspect_ratio: "3:4", fit: "contain" }).picture, {
+    src: "/p.jpg",
+    ratio: 3 / 4,
+    fit: "contain",
+  });
+  // A wide card's picture is wide unless the config says otherwise.
+  const wide = buildModel(
+    parseConfig({ mode: "compare", entities: ["sensor.soil", "sensor.dry"], picture: "/p.jpg" }),
+    STATES,
+    "en-US",
+  );
+  assert.equal(wide.picture?.ratio, 21 / 9);
+});
+
+test("with no picture to show there is no picture and no pill", () => {
+  const none = pictured({ entity: "image.none" });
+  assert.equal(none.picture, undefined);
+  assert.equal(none.pill, undefined);
+  const failed = pictured("/local/p.jpg", new Set(["/local/p.jpg"]));
+  assert.equal(failed.picture, undefined);
+  assert.equal(failed.pill, undefined);
+  // The entity's picture failed: the image stands in.
+  assert.equal(
+    pictured(
+      { entity: "image.plant", image: "/local/p.jpg" },
+      new Set(["/api/image_proxy/image.plant?token=abc"]),
+    ).picture?.src,
+    "/local/p.jpg",
+  );
+});
+
+const RULES = {
+  image: "/day.webp",
+  rules: [
+    { image: "/night-dry.webp", tone: "bad", entity: "sun.sun", state: "below_horizon" },
+    { image: "/day-dry.webp", tone: "bad" },
+    { image: "/night.webp", entity: "sun.sun", state: ["below_horizon", "dusk"] },
+  ],
+};
+
+test("the first picture rule that matches wins, then the default", () => {
+  assert.equal(pictured(RULES).picture?.src, "/night.webp");
+  assert.equal(
+    pictured(RULES, undefined, { entity: "sensor.dry" }).picture?.src,
+    "/night-dry.webp",
+  );
+  const day = buildModel(
+    parseConfig({ ...PLANT, picture: RULES } as RawConfig),
+    { ...STATES, "sun.sun": st("above_horizon") },
+    "en-US",
+  );
+  assert.equal(day.picture?.src, "/day.webp");
+});
+
+test("a rule whose picture failed gives way to the next that matches", () => {
+  assert.equal(
+    pictured(RULES, new Set(["/night-dry.webp"]), { entity: "sensor.dry" }).picture?.src,
+    "/day-dry.webp",
+  );
+  assert.equal(
+    pictured(RULES, new Set(["/night-dry.webp", "/day-dry.webp", "/night.webp"]), {
+      entity: "sensor.dry",
+    }).picture?.src,
+    "/day.webp",
+  );
+});
+
+test("a rule on a missing entity does not match; a bare on is the state on", () => {
+  const missing = {
+    image: "/day.webp",
+    rules: [{ image: "/x.webp", entity: "sun.gone", state: "up" }],
+  };
+  assert.equal(pictured(missing).picture?.src, "/day.webp");
+  const lit = {
+    image: "/day.webp",
+    rules: [{ image: "/lit.webp", entity: "switch.lamp", state: true }],
+  };
+  assert.equal(pictured(lit).picture?.src, "/lit.webp");
+});
+
+test("rules alone show a picture only while one matches", () => {
+  const dry = { rules: [{ image: "/dry.webp", tone: "bad" }] };
+  assert.equal(pictured(dry).picture, undefined);
+  assert.equal(pictured(dry, undefined, { entity: "sensor.dry" }).picture?.src, "/dry.webp");
+  // A plain gauge has no status, so a tone never matches on it.
+  assert.equal(pictured(dry, undefined, { zones: undefined }).picture, undefined);
+  // A sensor with no reading is the tone off.
+  const off = { rules: [{ image: "/off.webp", tone: "off" }] };
+  assert.equal(pictured(off, undefined, { entity: "sensor.gone" }).picture?.src, "/off.webp");
+});
+
+test("the pill is the reading's status, and status: false leaves it off", () => {
+  assert.deepEqual(pictured("/local/p.jpg").pill, { tone: "ok", symbol: "●", label: "Ideal" });
+  assert.deepEqual(pictured("/local/p.jpg", undefined, { entity: "sensor.gone" }).pill, {
+    tone: "off",
+    symbol: "○",
+    label: "Unavailable",
+  });
+  assert.equal(pictured({ image: "/local/p.jpg", status: false }).pill, undefined);
+  // A rule still reads the status when the pill is not drawn.
+  assert.equal(
+    pictured({ status: false, rules: [{ image: "/dry.webp", tone: "bad" }] }, undefined, {
+      entity: "sensor.dry",
+    }).picture?.src,
+    "/dry.webp",
+  );
+});
+
+test("a group with a picture counts in the pill, or in the scope when the pill is off", () => {
+  const group = (picture: unknown, mode: "ring" | "compare" = "ring") =>
+    buildModel(
+      parseConfig({
+        mode,
+        entities: ["sensor.soil", "sensor.over"],
+        min: 0,
+        max: 100,
+        zones: [{ to: 60, tone: "ok" }, { tone: "bad" }],
+        picture,
+      } as RawConfig),
+      STATES,
+      "en-US",
+    );
+  const on = group("/p.jpg");
+  assert.deepEqual(on.pill, { tone: "bad", symbol: "▲", label: "1 out of range" });
+  assert.equal(on.scope, undefined);
+  assert.equal(group({ image: "/p.jpg", status: false }).scope, "1 out of range");
+  assert.equal(group({ image: "/p.jpg", status: false }, "compare").scope, "1 out of range");
+  // Without a picture a ring group keeps its count in the header, as in 1.0.0.
+  assert.equal(group(undefined).scope, "1 out of range");
+  assert.equal(group(undefined, "compare").scope, undefined);
 });

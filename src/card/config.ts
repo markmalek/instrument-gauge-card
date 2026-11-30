@@ -2,9 +2,9 @@
 // parseConfig throws a sentence naming the option at fault; Home Assistant shows it
 // on the card.
 
-import { DATE_FORMATS, type DateFormat, isPlainColor } from "./format";
+import { DATE_FORMATS, type DateFormat, isPictureAddress, isPlainColor } from "./format";
 import type { Band } from "./scale";
-import { DEFAULT_LABELS, type Labels, type Tone, type ZoneConfig } from "./status";
+import { DEFAULT_LABELS, type Labels, type ShownTone, type Tone, type ZoneConfig } from "./status";
 
 /** The card's name: its custom element tag and the start of its error messages. */
 export const TAG = "instrument-gauge-card";
@@ -49,6 +49,50 @@ export interface RowConfig {
   place?: "footer";
 }
 
+export type PictureFit = "cover" | "contain";
+
+/** Another picture, shown while every condition the rule gives holds. */
+export interface PictureRule {
+  image: string;
+  /** The card's status tone must be one of these. */
+  tones?: ShownTone[];
+  /** This entity's state must be one of `states`. */
+  entity?: string;
+  states?: string[];
+}
+
+/** A picture on top of the card. */
+export interface PictureConfig {
+  /** A fixed picture's address. */
+  image?: string;
+  /** An entity whose own picture is shown; `image` stands in when it has none. */
+  entity?: string;
+  /** Width over height. Without it the card picks by its own width. */
+  aspectRatio?: number;
+  fit: PictureFit;
+  /** Whether the status is written over the picture. */
+  status: boolean;
+  rules: PictureRule[];
+}
+
+/** A picture rule as the YAML gives it. */
+export interface RawPictureRule {
+  image?: string;
+  tone?: string | string[];
+  entity?: string;
+  state?: string | number | boolean | (string | number | boolean)[];
+}
+
+/** A picture as the YAML gives it; text alone is its `image`. */
+export interface RawPicture {
+  image?: string;
+  entity?: string;
+  aspect_ratio?: string | number;
+  fit?: string;
+  status?: boolean;
+  rules?: RawPictureRule[];
+}
+
 /** The YAML as written. */
 export interface RawConfig {
   type?: string;
@@ -73,6 +117,7 @@ export interface RawConfig {
   color_scheme?: ColorScheme;
   /** `{ action: more-info }` or `{ action: none }`, as Home Assistant's own cards write it. */
   tap_action?: { action?: string };
+  picture?: string | RawPicture;
 }
 
 /** The YAML checked and filled in. */
@@ -90,12 +135,16 @@ export interface GaugeConfig {
   footer?: string;
   colorScheme: ColorScheme;
   tap: TapAction;
+  picture?: PictureConfig;
 }
 
 const MODES: Mode[] = ["semicircle", "ring", "compare", "bar"];
 const TONES: Tone[] = ["ok", "warn", "bad", "info", "neutral"];
 const COLOR_SCHEMES: ColorScheme[] = ["auto", "dark", "light"];
 const TAP_ACTIONS: TapAction[] = ["more-info", "none"];
+const RULE_TONES: ShownTone[] = [...TONES, "off"];
+const FITS: PictureFit[] = ["cover", "contain"];
+const MAX_RULES = 50;
 const MAX_ENTITIES: Record<Mode, number> = { semicircle: 1, ring: 12, compare: 4, bar: 1 };
 
 /**
@@ -259,6 +308,90 @@ function labelsOf(value: unknown): Labels {
   return labels;
 }
 
+function addressOf(value: unknown, what: string): string {
+  return typeof value === "string" && isPictureAddress(value)
+    ? value
+    : fail(`${what} must be a path or an https address`);
+}
+
+/** `4:3`, `4/3`, `4x3` or a number: width over height. */
+function aspectOf(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  let ratio = Number.NaN;
+  if (typeof value === "number") ratio = value;
+  else if (typeof value === "string") {
+    const parts = /^\s*(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)\s*$/i.exec(value);
+    ratio = parts ? Number(parts[1]) / Number(parts[2]) : Number(value.trim() || Number.NaN);
+  }
+  return Number.isFinite(ratio) && ratio > 0
+    ? ratio
+    : fail("picture.aspect_ratio must be a shape such as 4:3, or a number above 0");
+}
+
+/** One value or a list of them, as a list. */
+const listOf = (value: unknown): unknown[] =>
+  value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
+
+/** A state as text. YAML reads a bare `on` or `off` as true or false. */
+function stateText(value: unknown): string {
+  if (typeof value === "boolean") return value ? "on" : "off";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  return fail("a picture rule's state must be text");
+}
+
+function ruleOf(raw: unknown): PictureRule {
+  if (!isObject(raw)) return fail("each picture rule must be { image, tone, entity, state }");
+  const image = addressOf(raw.image, "a picture rule's image");
+  const tones = listOf(raw.tone).map((tone) =>
+    RULE_TONES.includes(tone as ShownTone)
+      ? (tone as ShownTone)
+      : fail(`a picture rule's tone must be one of ${RULE_TONES.join(", ")}`),
+  );
+  const entity = raw.entity === undefined || raw.entity === null ? undefined : entityId(raw.entity);
+  const states = listOf(raw.state).map(stateText);
+  // An entity with no state to match, or a state with no entity, is half a condition.
+  if (Boolean(entity) !== states.length > 0 || (!tones.length && !entity)) {
+    fail("a picture rule needs a tone or an entity with a state");
+  }
+  return compact({
+    image,
+    tones: tones.length ? tones : undefined,
+    entity,
+    states: states.length ? states : undefined,
+  });
+}
+
+function pictureOf(value: unknown): PictureConfig | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string") value = { image: value };
+  if (!isObject(value)) return fail("picture must be an address or a list of options");
+  const raw = value;
+  if (raw.rules !== undefined && raw.rules !== null && !Array.isArray(raw.rules)) {
+    fail("picture.rules must be a list");
+  }
+  const rules = ((raw.rules as unknown[] | undefined) ?? []).map(ruleOf);
+  if (rules.length > MAX_RULES) fail(`picture.rules holds at most ${MAX_RULES} rules`);
+  const fit = raw.fit ?? "cover";
+  if (!FITS.includes(fit as PictureFit)) fail("picture.fit must be cover or contain");
+  const status = raw.status ?? true;
+  if (typeof status !== "boolean") fail("picture.status must be true or false");
+  const picture = compact({
+    image:
+      raw.image === undefined || raw.image === null
+        ? undefined
+        : addressOf(raw.image, "picture.image"),
+    entity: raw.entity === undefined || raw.entity === null ? undefined : entityId(raw.entity),
+    aspectRatio: aspectOf(raw.aspect_ratio),
+    fit: fit as PictureFit,
+    status: status as boolean,
+    rules,
+  });
+  if (!picture.image && !picture.entity && !rules.length) {
+    fail("picture needs an image or an entity, or rules");
+  }
+  return picture;
+}
+
 /** A tap opens the entity's more-info dialog unless the config turns that off. */
 function tapOf(value: unknown): TapAction {
   if (value === undefined || value === null) return "more-info";
@@ -341,5 +474,6 @@ export function parseConfig(raw: RawConfig | undefined): GaugeConfig {
     footer: optionalText(raw.footer, "footer"),
     colorScheme,
     tap,
+    picture: pictureOf(raw.picture),
   });
 }
