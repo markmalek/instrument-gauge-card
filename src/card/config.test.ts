@@ -9,7 +9,11 @@ test("one entity is a ring with the default words", () => {
   assert.deepEqual(c.entities, [{ entity: "sensor.room_humidity" }]);
   assert.equal(c.near, 0.1);
   assert.equal(c.colorScheme, "auto");
-  assert.equal(c.tap, "more-info");
+  assert.deepEqual(c.actions, {
+    tap: { action: "more-info" },
+    hold: { action: "none" },
+    double_tap: { action: "none" },
+  });
   assert.deepEqual(c.rows, []);
   assert.equal(c.labels.near_limit, "Near limit");
 });
@@ -172,16 +176,70 @@ test("color_scheme is auto, dark or light", () => {
   );
 });
 
-test("tap_action is more-info unless the config says none", () => {
+test("tap_action is more-info unless the config says otherwise", () => {
   const tap = (tap_action: unknown) =>
-    parseConfig({ entity: "sensor.a", tap_action: tap_action as never }).tap;
-  assert.equal(tap(undefined), "more-info");
-  assert.equal(tap({ action: "more-info" }), "more-info");
-  assert.equal(tap({ action: "none" }), "none");
+    parseConfig({ entity: "sensor.a", tap_action: tap_action as never }).actions.tap;
+  assert.deepEqual(tap(undefined), { action: "more-info" });
+  assert.deepEqual(tap({ action: "more-info" }), { action: "more-info" });
+  assert.deepEqual(tap({ action: "none" }), { action: "none" });
   // An action the card does not perform is refused, not ignored.
-  for (const bad of [{ action: "toggle" }, "none", {}]) {
-    assert.throws(() => tap(bad), /tap_action must be \{ action: more-info \| none \}/);
+  for (const bad of [{ action: "toggle" }, { action: "url" }, "none", {}]) {
+    assert.throws(() => tap(bad), /tap_action must be \{ action: more-info \| navigate \| none \}/);
   }
+});
+
+test("navigate goes to its navigation_path, which it must have", () => {
+  const actions = (raw: Record<string, unknown>) =>
+    parseConfig({ entity: "sensor.a", ...raw } as never).actions;
+  assert.deepEqual(
+    actions({ tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" } }).tap,
+    { action: "navigate", path: "/greenhouse/fern", replace: false },
+  );
+  // navigation_replace is passed on; a key the card does not use is left alone.
+  assert.deepEqual(
+    actions({
+      hold_action: {
+        action: "navigate",
+        navigation_path: " /lovelace/0 ",
+        navigation_replace: true,
+        confirmation: true,
+      },
+    }).hold,
+    { action: "navigate", path: "/lovelace/0", replace: true },
+  );
+  for (const key of ["tap_action", "hold_action", "double_tap_action"]) {
+    for (const path of [undefined, "", "  ", 42]) {
+      assert.throws(
+        () => actions({ [key]: { action: "navigate", navigation_path: path } }),
+        new RegExp(`${key} with action navigate needs a navigation_path, such as /lovelace/plants`),
+      );
+    }
+  }
+  assert.throws(
+    () =>
+      actions({
+        tap_action: { action: "navigate", navigation_path: "/a", navigation_replace: "yes" },
+      }),
+    /tap_action's navigation_replace must be true or false/,
+  );
+});
+
+test("hold_action and double_tap_action do nothing unless the config says so", () => {
+  const config = parseConfig({
+    entity: "sensor.a",
+    hold_action: { action: "more-info" },
+    double_tap_action: { action: "navigate", navigation_path: "/b" },
+  });
+  assert.deepEqual(config.actions.hold, { action: "more-info" });
+  assert.deepEqual(config.actions.double_tap, { action: "navigate", path: "/b", replace: false });
+  assert.throws(
+    () => parseConfig({ entity: "sensor.a", hold_action: { action: "toggle" } } as never),
+    /hold_action must be \{ action: more-info \| navigate \| none \}/,
+  );
+  assert.throws(
+    () => parseConfig({ entity: "sensor.a", double_tap_action: "none" } as never),
+    /double_tap_action must be/,
+  );
 });
 
 test("info is a tone a zone and a row may take", () => {

@@ -178,8 +178,19 @@ test("sizes, spacing, corners and fonts read Home Assistant's tokens", () => {
 
 test("a part that opens its entity can be reached by key and by finger", () => {
   const rules = STYLES.split("/* card */")[1];
-  assert.match(rules, /\[data-entity\] \{[^}]*cursor: pointer;/);
-  assert.match(rules, /\[data-entity\]:focus-visible \{[^}]*outline: 2px solid/);
+  assert.match(rules, /\[data-entity\]\[role="button"\] \{[^}]*cursor: pointer;/);
+  assert.match(rules, /\[data-entity\]\[role="button"\]:focus-visible \{[^}]*outline: 2px solid/);
+  // A card whose tap navigates is one button, with the same pointer and outline.
+  assert.match(rules, /\.gc\[role="button"\] \{[^}]*cursor: pointer;/);
+  // Its ring lies over the content: a picture would cover an outline.
+  assert.match(
+    rules,
+    /\.gc\[role="button"\]:focus-visible::after \{[^}]*z-index: 1;[^}]*box-shadow: inset 0 0 0 2px/,
+  );
+  // The pointer shows only on a button: a part named for a hold alone keeps the default.
+  assert.equal(/\[data-entity\] \{[^}]*cursor/.test(rules), false);
+  // A card with a hold keeps a long press from selecting text or opening a menu.
+  assert.match(rules, /\.gc\[data-hold\] \{[^}]*-webkit-touch-callout: none;/);
   assert.match(
     rules,
     /@media \(pointer: coarse\) \{\s*\.gc-row\[data-entity\] \{[^}]*min-height: 44px;/,

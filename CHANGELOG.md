@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.2.0
+
+- `tap_action` takes `navigate` with a `navigation_path`: the whole card becomes one
+  button that goes to another view or dashboard, as Home Assistant's own cards do.
+- `hold_action` and `double_tap_action`, each `more-info`, `navigate` or `none`.
+- A `navigate` with no `navigation_path` is an error on the card that names it.
+- The pointer cursor shows only on a part or a card that a tap acts on.
+- No change to cards that use none of these.
+
 ## 1.1.0
 
 - A picture on top of any shape (`picture`), from an address or an entity, with the

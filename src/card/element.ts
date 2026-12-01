@@ -7,10 +7,11 @@
 
 import { morphInto } from "../shared/morph";
 import { readThemeColors, SchemeWatch } from "../shared/scheme";
-import { type GaugeConfig, isWide, parseConfig, type RawConfig, TAG } from "./config";
+import { type GaugeConfig, type Gesture, isWide, parseConfig, type RawConfig, TAG } from "./config";
 import { configForm } from "./editor";
 import { readingOf } from "./format";
 import { type Frames, frameFailed, frameLoaded, wantFrame } from "./frames";
+import { Gestures } from "./gestures";
 import { buildModel, type HaState, RATIO, WIDE_RATIO } from "./model";
 import { renderCard } from "./render";
 import { STYLES } from "./styles";
@@ -66,12 +67,22 @@ class InstrumentGaugeCard extends HTMLElement {
   #frames?: Frames;
   /** Picture addresses that failed to load, oldest first. They are not tried again. */
   readonly #failed = new Set<string>();
+  /** Tells a tap from a hold and a double tap. */
+  readonly #gestures = new Gestures(
+    () => ({
+      hold: this.#config?.actions.hold.action !== "none",
+      double: this.#config?.actions.double_tap.action !== "none",
+    }),
+    (gesture, target) => this.#act(gesture, target),
+  );
 
   setConfig(raw: RawConfig) {
     this.#config = parseConfig(raw);
     // A card forced to dark or light keeps its built-in colors instead of the theme's.
     this.toggleAttribute("data-forced", this.#config.colorScheme !== "auto");
-    // A new config starts over: an address that failed may have been fixed.
+    // A new config starts over: an address that failed may have been fixed, and a press
+    // begun under the old config is not acted on under this one.
+    this.#gestures.stop();
     this.#frames = undefined;
     this.#failed.clear();
     this.#drawn = "";
@@ -92,12 +103,7 @@ class InstrumentGaugeCard extends HTMLElement {
       const frame = document.createElement("ha-card");
       this.#mount = document.createElement("div");
       this.#mount.className = "gc-mount";
-      this.#mount.addEventListener("click", (event) => this.#open(event));
-      this.#mount.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        // Space would scroll the page; the key is a press on the reading instead.
-        if (this.#open(event)) event.preventDefault();
-      });
+      this.#listen(this.#mount);
       // A picture's load and error do not bubble: they are caught on their way down.
       this.#mount.addEventListener("load", (event) => this.#pictured(event, true), true);
       this.#mount.addEventListener("error", (event) => this.#pictured(event, false), true);
@@ -110,6 +116,41 @@ class InstrumentGaugeCard extends HTMLElement {
     // A card can come back under another view's theme: read the colors again.
     this.#watch.reset();
     this.#render();
+  }
+
+  disconnectedCallback() {
+    this.#gestures.stop();
+  }
+
+  /** Presses on the card: the mouse, a finger and the keyboard. */
+  #listen(mount: HTMLElement) {
+    const gestures = this.#gestures;
+    mount.addEventListener("pointerdown", (event) => {
+      if (event.button === 0) gestures.down(event.clientX, event.clientY, event.target);
+    });
+    mount.addEventListener("pointermove", (event) => gestures.move(event.clientX, event.clientY));
+    for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
+      mount.addEventListener(type, () => gestures.up());
+    }
+    // A double tap is two clicks on one thing a tap or a double tap acts on: a reading
+    // or a row when either opens one, else the card. Parts named for a hold alone do
+    // not split the card.
+    mount.addEventListener("click", (event) => {
+      const target = event.target as Element | null;
+      const actions = this.#config?.actions;
+      const byPart = [actions?.tap, actions?.double_tap].some((a) => a?.action === "more-info");
+      const part = byPart ? target?.closest?.("[data-entity]") : null;
+      gestures.click(target, part ?? mount);
+    });
+    // A long press on a touch screen opens the browser's menu, which a hold replaces.
+    mount.addEventListener("contextmenu", (event) => {
+      if (this.#config?.actions.hold.action !== "none") event.preventDefault();
+    });
+    mount.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      // Space would scroll the page; the key is a press on the card instead.
+      if (this.#act("tap", event.target)) event.preventDefault();
+    });
   }
 
   /** The card's height for a masonry view, in rows of about 50 pixels. */
@@ -161,18 +202,33 @@ class InstrumentGaugeCard extends HTMLElement {
   }
 
   /**
-   * A tap or a key press on a reading or a row: ask Home Assistant to open that
-   * entity's dialog. True when the event landed on such a part.
+   * A tap, a hold or a double tap on the card, or Enter or Space for a tap. more-info
+   * asks Home Assistant to open the dialog of the reading or row pressed; navigate hands
+   * the path to Home Assistant, which moves to it as its own cards do, without loading
+   * the page again. True when the press did something.
    */
-  #open(event: Event): boolean {
-    // What was pressed is an element inside the card: a shape, a word or the part itself.
-    const pressed = event.target as Element | null;
-    const entityId = pressed?.closest<HTMLElement>("[data-entity]")?.dataset.entity;
-    if (!entityId) return false;
-    this.dispatchEvent(
-      new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }),
-    );
+  #act(gesture: Gesture, target: EventTarget | null): boolean {
+    const action = this.#config?.actions[gesture];
+    if (!action || action.action === "none") return false;
+    if (action.action === "more-info") {
+      // What was pressed is an element inside the card: a shape, a word or the part itself.
+      const pressed = target as Element | null;
+      const entityId = pressed?.closest?.<HTMLElement>("[data-entity]")?.dataset.entity;
+      if (!entityId) return false;
+      this.#fire("hass-more-info", { entityId });
+      return true;
+    }
+    const navigate = {
+      action: "navigate",
+      navigation_path: action.path,
+      navigation_replace: action.replace,
+    };
+    this.#fire("hass-action", { config: { [`${gesture}_action`]: navigate }, action: gesture });
     return true;
+  }
+
+  #fire(type: string, detail: unknown) {
+    this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 
   /**

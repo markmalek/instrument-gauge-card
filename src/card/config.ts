@@ -11,8 +11,16 @@ export const TAG = "instrument-gauge-card";
 
 export type Mode = "semicircle" | "ring" | "compare" | "bar";
 export type ColorScheme = "auto" | "dark" | "light";
-/** What a tap on a reading does. */
-export type TapAction = "more-info" | "none";
+/** The ways to press the card. */
+export type Gesture = "tap" | "hold" | "double_tap";
+/**
+ * What a press does: open the dialog of the entity pressed, go to another view or
+ * dashboard, or nothing.
+ */
+export type CardAction =
+  | { action: "more-info" }
+  | { action: "navigate"; path: string; replace: boolean }
+  | { action: "none" };
 /** A target range, or `attributes` to read the entity's own `min` and `max`. */
 export type BandConfig = Band | "attributes";
 
@@ -115,9 +123,18 @@ export interface RawConfig {
   columns?: number;
   footer?: string;
   color_scheme?: ColorScheme;
-  /** `{ action: more-info }` or `{ action: none }`, as Home Assistant's own cards write it. */
-  tap_action?: { action?: string };
+  /** Home Assistant's action shape, as its own cards write it. */
+  tap_action?: RawAction;
+  hold_action?: RawAction;
+  double_tap_action?: RawAction;
   picture?: string | RawPicture;
+}
+
+/** `{ action: navigate, navigation_path: /lovelace/plants }`, `{ action: none }` and so on. */
+export interface RawAction {
+  action?: string;
+  navigation_path?: string;
+  navigation_replace?: boolean;
 }
 
 /** The YAML checked and filled in. */
@@ -134,14 +151,15 @@ export interface GaugeConfig {
   columns?: number;
   footer?: string;
   colorScheme: ColorScheme;
-  tap: TapAction;
+  /** What each way of pressing the card does. */
+  actions: Record<Gesture, CardAction>;
   picture?: PictureConfig;
 }
 
 const MODES: Mode[] = ["semicircle", "ring", "compare", "bar"];
 const TONES: Tone[] = ["ok", "warn", "bad", "info", "neutral"];
 const COLOR_SCHEMES: ColorScheme[] = ["auto", "dark", "light"];
-const TAP_ACTIONS: TapAction[] = ["more-info", "none"];
+const ACTIONS: CardAction["action"][] = ["more-info", "navigate", "none"];
 const RULE_TONES: ShownTone[] = [...TONES, "off"];
 const FITS: PictureFit[] = ["cover", "contain"];
 const MAX_RULES = 50;
@@ -401,13 +419,26 @@ function pictureOf(value: unknown): PictureConfig | undefined {
   return picture.image || picture.entity || rules.length ? picture : undefined;
 }
 
-/** A tap opens the entity's more-info dialog unless the config turns that off. */
-function tapOf(value: unknown): TapAction {
-  if (value === undefined || value === null) return "more-info";
+/**
+ * One of the card's actions. Left out, a tap opens the entity's dialog and a hold or a
+ * double tap does nothing, as on Home Assistant's own cards. Keys the card does not use
+ * are left alone, so a config Home Assistant's action editor wrote is accepted.
+ */
+function actionOf(value: unknown, key: string, absent: "more-info" | "none"): CardAction {
+  if (value === undefined || value === null) return { action: absent };
   const action = isObject(value) ? value.action : undefined;
-  return TAP_ACTIONS.includes(action as TapAction)
-    ? (action as TapAction)
-    : fail(`tap_action must be { action: ${TAP_ACTIONS.join(" | ")} }`);
+  if (!ACTIONS.includes(action as CardAction["action"])) {
+    return fail(`${key} must be { action: ${ACTIONS.join(" | ")} }`);
+  }
+  if (action !== "navigate") return { action: action as "more-info" | "none" };
+  const raw = value as Record<string, unknown>;
+  const path = typeof raw.navigation_path === "string" ? raw.navigation_path.trim() : "";
+  if (!path) {
+    return fail(`${key} with action navigate needs a navigation_path, such as /lovelace/plants`);
+  }
+  const replace = raw.navigation_replace ?? false;
+  if (typeof replace !== "boolean") fail(`${key}'s navigation_replace must be true or false`);
+  return { action: "navigate", path, replace: replace as boolean };
 }
 
 /** Check and fill in a dashboard config. Throws with a message Home Assistant shows. */
@@ -457,7 +488,11 @@ export function parseConfig(raw: RawConfig | undefined): GaugeConfig {
   if (!COLOR_SCHEMES.includes(colorScheme)) {
     fail(`color_scheme must be one of ${COLOR_SCHEMES.join(", ")}`);
   }
-  const tap = tapOf(raw.tap_action);
+  const actions = {
+    tap: actionOf(raw.tap_action, "tap_action", "more-info"),
+    hold: actionOf(raw.hold_action, "hold_action", "none"),
+    double_tap: actionOf(raw.double_tap_action, "double_tap_action", "none"),
+  };
   if (raw.rows !== undefined && !Array.isArray(raw.rows)) fail("rows must be a list");
   const rows = (raw.rows ?? []).map(rowOf);
   if (rows.filter((row) => row.place === "footer").length > 1) {
@@ -482,7 +517,7 @@ export function parseConfig(raw: RawConfig | undefined): GaugeConfig {
     columns,
     footer: optionalText(raw.footer, "footer"),
     colorScheme,
-    tap,
+    actions,
     picture: pictureOf(raw.picture),
   });
 }

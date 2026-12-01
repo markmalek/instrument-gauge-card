@@ -52,6 +52,11 @@ const TONE = options({
   neutral: "Neutral",
 });
 
+/** Home Assistant's action picker, offering the actions the card performs. */
+const action = (absent: "more-info" | "none") => ({
+  ui_action: { actions: ["more-info", "navigate", "none"], default_action: absent },
+});
+
 /** Fields side by side, written straight into the config (no key of their own). */
 const row = (...schema: FormSchema[]): FormSchema => ({
   type: "grid",
@@ -183,10 +188,9 @@ export const SCHEMA: FormSchema[] = [
       name: "color_scheme",
       selector: options({ auto: "Follow the theme", dark: "Dark", light: "Light" }),
     },
-    {
-      name: "tap_action",
-      selector: { ui_action: { actions: ["more-info", "none"], default_action: "more-info" } },
-    },
+    { name: "tap_action", selector: action("more-info") },
+    { name: "hold_action", selector: action("none") },
+    { name: "double_tap_action", selector: action("none") },
   ),
 ];
 
@@ -214,6 +218,8 @@ const LABELS: Record<string, string> = {
   rules: "Other pictures by status or state: rules (YAML)",
   color_scheme: "Colors",
   tap_action: "Tap behavior",
+  hold_action: "Hold behavior",
+  double_tap_action: "Double-tap behavior",
 };
 
 const HELPERS: Record<string, string> = {
@@ -221,6 +227,8 @@ const HELPERS: Record<string, string> = {
   scope: "Shown after the name. A ring group fills it in with a count when left empty.",
   near: "How close to a target range's edge counts as near the limit, as a share of its width.",
   color_scheme: "Dark and Light use the card's built-in colors in place of the theme's.",
+  tap_action:
+    "More info opens the reading or row tapped. Navigate makes the whole card one button.",
   image: "A path such as /local/plant.jpg, or an https address.",
   "picture.entity":
     "An entity with a picture of its own, such as an image entity. The picture address stands in when it has none.",

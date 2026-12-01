@@ -43,6 +43,8 @@ test("the form's fields are options the card reads", () => {
     "footer",
     "color_scheme",
     "tap_action",
+    "hold_action",
+    "double_tap_action",
   ]);
 });
 
@@ -79,13 +81,19 @@ test("what the form writes is a config the card accepts", () => {
     near: 0.2,
     footer: "Footer",
     color_scheme: "dark",
-    tap_action: { action: "none" },
+    tap_action: { action: "navigate", navigation_path: "/lovelace/plants" },
+    hold_action: { action: "more-info" },
+    double_tap_action: { action: "none" },
   };
   const { assertConfig } = configForm();
   assert.doesNotThrow(() => assertConfig(written));
   const config = parseConfig(written);
   assert.equal(config.entities.length, 2);
-  assert.equal(config.tap, "none");
+  assert.deepEqual(config.actions, {
+    tap: { action: "navigate", path: "/lovelace/plants", replace: false },
+    hold: { action: "more-info" },
+    double_tap: { action: "none" },
+  });
   assert.equal(config.showZones, false);
   assert.equal(config.picture?.rules.length, 1);
   assert.equal(config.rows[1].place, "footer");
@@ -119,6 +127,18 @@ test("every option the form offers is one the card knows", () => {
   assert.ok(offered.includes('"value":"footer"'));
   assert.deepEqual(pick("mode").sort(), ["bar", "compare", "ring", "semicircle"]);
   assert.deepEqual(pick("color_scheme").sort(), ["auto", "dark", "light"]);
+  // Every action the form offers, for each way of pressing, is one the card performs.
+  for (const key of ["tap_action", "hold_action", "double_tap_action"]) {
+    const found = offered.match(
+      new RegExp(`"name":"${key}","selector":\\{"ui_action":\\{"actions":(\\[[^\\]]*\\])`),
+    );
+    const actions = JSON.parse(found?.[1] ?? "[]") as string[];
+    assert.deepEqual(actions.sort(), ["more-info", "navigate", "none"], key);
+    for (const action of actions) {
+      const raw = { action, navigation_path: "/lovelace/0" };
+      assert.doesNotThrow(() => parseConfig({ entity: "s.a", [key]: raw } as RawConfig));
+    }
+  }
 });
 
 test("a config the form cannot show turns the form off", () => {

@@ -161,6 +161,252 @@ test("tap_action: none leaves nothing to tap", async () => {
   assert.deepEqual(ids, []);
 });
 
+/** The requests the card sent to Home Assistant while `act` ran, in order. */
+async function sent(act: () => void | Promise<void>): Promise<[string, unknown][]> {
+  const seen: [string, unknown][] = [];
+  const types = ["hass-more-info", "hass-action"];
+  const listen = (event: Event) => seen.push([event.type, (event as CustomEvent).detail]);
+  for (const type of types) document.body.addEventListener(type, listen);
+  await act();
+  for (const type of types) document.body.removeEventListener(type, listen);
+  return seen;
+}
+
+const press = (node: Element | null | undefined, type: string, init: MouseEventInit = {}) => {
+  const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+  node?.dispatchEvent(event);
+  return event;
+};
+
+const TO_PLANT = {
+  action: "navigate",
+  navigation_path: "/greenhouse/fern",
+  navigation_replace: false,
+};
+
+test("a tap that navigates, anywhere on the card, asks Home Assistant to go there", async () => {
+  const card = await mounted({
+    entity: "sensor.fc",
+    rows: [{ entity: "sensor.other_power", name: "Power" }],
+    tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" },
+  });
+  const root = card.shadowRoot?.querySelector(".gc");
+  assert.equal(root?.getAttribute("role"), "button");
+  assert.equal(root?.getAttribute("tabindex"), "0");
+  const requests = await sent(() => {
+    press(card.shadowRoot?.querySelector(".gc-ring svg"), "click");
+    press(card.shadowRoot?.querySelector(".gc-head"), "click");
+    press(card.shadowRoot?.querySelector(".gc-row-value"), "click");
+  });
+  const go = ["hass-action", { config: { tap_action: TO_PLANT }, action: "tap" }];
+  assert.deepEqual(requests, [go, go, go]);
+  card.remove();
+});
+
+test("Enter and Space on a card that navigates go there, and other keys do not", async () => {
+  const card = await mounted({
+    entity: "sensor.fc",
+    tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" },
+  });
+  const root = card.shadowRoot?.querySelector(".gc");
+  const key = (name: string) => {
+    const event = new dom.window.KeyboardEvent("keydown", {
+      key: name,
+      bubbles: true,
+      cancelable: true,
+    });
+    root?.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  let prevented: boolean[] = [];
+  const requests = await sent(() => {
+    prevented = [key("Enter"), key(" "), key("a")];
+  });
+  assert.equal(requests.length, 2);
+  assert.deepEqual(prevented, [true, true, false]);
+  card.remove();
+});
+
+test("a press held for half a second is a hold, and its release is not a tap", async () => {
+  const card = await mounted({
+    entity: "sensor.fc",
+    tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" },
+    hold_action: { action: "more-info" },
+  });
+  const ring = card.shadowRoot?.querySelector(".gc-ring svg");
+  const menu = press(ring, "contextmenu");
+  assert.equal(menu.defaultPrevented, true, "a long press opens no browser menu");
+  const requests = await sent(async () => {
+    press(ring, "pointerdown", { clientX: 5, clientY: 5 });
+    await settle(550);
+    press(ring, "pointerup");
+    press(ring, "click");
+    // A short press is still a tap.
+    press(ring, "pointerdown", { clientX: 5, clientY: 5 });
+    press(ring, "pointerup");
+    press(ring, "click");
+    // Another button than the main one starts no hold.
+    press(ring, "pointerdown", { button: 2 });
+    await settle(550);
+  });
+  assert.deepEqual(requests, [
+    ["hass-more-info", { entityId: "sensor.fc" }],
+    ["hass-action", { config: { tap_action: TO_PLANT }, action: "tap" }],
+  ]);
+  card.remove();
+});
+
+test("with no hold, a long press is left to the browser", async () => {
+  const card = await mounted({ entity: "sensor.fc" });
+  const ring = card.shadowRoot?.querySelector(".gc-ring svg");
+  assert.equal(press(ring, "contextmenu").defaultPrevented, false);
+  const requests = await sent(async () => {
+    press(ring, "pointerdown");
+    await settle(550);
+  });
+  assert.deepEqual(requests, []);
+  card.remove();
+});
+
+test("a double tap does its own action, and a single tap waits to be sure", async () => {
+  const card = await mounted({
+    entity: "sensor.fc",
+    double_tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" },
+  });
+  const ring = card.shadowRoot?.querySelector(".gc-ring svg");
+  const requests = await sent(async () => {
+    press(ring, "click");
+    press(ring, "click");
+    await settle(300);
+    press(ring, "click");
+    await settle(300);
+  });
+  assert.deepEqual(requests, [
+    ["hass-action", { config: { double_tap_action: TO_PLANT }, action: "double_tap" }],
+    ["hass-more-info", { entityId: "sensor.fc" }],
+  ]);
+  card.remove();
+});
+
+test("taps on two readings, with a double tap set, open both", async () => {
+  const card = await mounted({
+    entities: ["sensor.fc", "sensor.other_power"],
+    double_tap_action: { action: "more-info" },
+  });
+  const [first, second] = card.shadowRoot?.querySelectorAll(".gc-ring svg") ?? [];
+  const requests = await sent(async () => {
+    press(first, "click");
+    press(second, "click");
+    await settle(300);
+  });
+  assert.deepEqual(requests, [
+    ["hass-more-info", { entityId: "sensor.fc" }],
+    ["hass-more-info", { entityId: "sensor.other_power" }],
+  ]);
+  card.remove();
+});
+
+test("a hold that opens a reading does not split the card's double tap", async () => {
+  const go = (path: string) => ({ action: "navigate", navigation_path: path });
+  const card = await mounted({
+    entity: "sensor.fc",
+    tap_action: go("/tap"),
+    double_tap_action: go("/double"),
+    hold_action: { action: "more-info" },
+  });
+  const requests = await sent(async () => {
+    // Both clicks are on the card, which is what tap and double tap act on.
+    press(card.shadowRoot?.querySelector(".gc-head"), "click");
+    press(card.shadowRoot?.querySelector(".gc-ring svg"), "click");
+    await settle(300);
+  });
+  assert.deepEqual(requests, [
+    [
+      "hass-action",
+      {
+        config: { double_tap_action: { ...go("/double"), navigation_replace: false } },
+        action: "double_tap",
+      },
+    ],
+  ]);
+  card.remove();
+});
+
+test("a double tap with nothing to open is the card's tap", async () => {
+  const card = await mounted({
+    entity: "sensor.fc",
+    tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" },
+    double_tap_action: { action: "more-info" },
+  });
+  const head = card.shadowRoot?.querySelector(".gc-head");
+  const requests = await sent(async () => {
+    press(head, "click");
+    press(head, "click");
+    await settle(300);
+  });
+  assert.deepEqual(requests, [
+    ["hass-action", { config: { tap_action: TO_PLANT }, action: "tap" }],
+  ]);
+  card.remove();
+});
+
+test("a hold with nothing to open leaves the press a tap", async () => {
+  const card = await mounted({
+    entity: "sensor.fc",
+    tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" },
+    hold_action: { action: "more-info" },
+  });
+  // The header names no entity, so more-info has nothing to open there.
+  const head = card.shadowRoot?.querySelector(".gc-head");
+  const requests = await sent(async () => {
+    press(head, "pointerdown");
+    await settle(550);
+    press(head, "pointerup");
+    press(head, "click");
+  });
+  assert.deepEqual(requests, [
+    ["hass-action", { config: { tap_action: TO_PLANT }, action: "tap" }],
+  ]);
+  card.remove();
+});
+
+test("a press begun under one config is not acted on under the next", async () => {
+  const old = { action: "navigate", navigation_path: "/old" };
+  const card = await mounted({ entity: "sensor.fc", double_tap_action: old, hold_action: old });
+  const ring = () => card.shadowRoot?.querySelector(".gc-ring svg");
+  const requests = await sent(async () => {
+    // A tap waiting for a second one, then a press on its way to a hold.
+    press(ring(), "click");
+    card.setConfig({
+      entity: "sensor.fc",
+      tap_action: { action: "navigate", navigation_path: "/new" },
+    });
+    await settle(300);
+    card.setConfig({ entity: "sensor.fc", hold_action: old });
+    press(ring(), "pointerdown");
+    card.setConfig({
+      entity: "sensor.fc",
+      hold_action: { action: "navigate", navigation_path: "/new" },
+    });
+    await settle(550);
+  });
+  assert.deepEqual(requests, []);
+  card.remove();
+});
+
+test("a tap still waiting when the card leaves the page is dropped", async () => {
+  const card = await mounted({
+    entity: "sensor.fc",
+    double_tap_action: { action: "more-info" },
+  });
+  const requests = await sent(async () => {
+    press(card.shadowRoot?.querySelector(".gc-ring svg"), "click");
+    card.remove();
+    await settle(300);
+  });
+  assert.deepEqual(requests, []);
+});
+
 interface Sized {
   getCardSize(): number;
   getGridOptions(): { columns: number; rows: string; min_columns: number };
