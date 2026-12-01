@@ -199,7 +199,9 @@ The bar can be plain, carry one band, or carry several:
 | `footer` | | A few words in the footer. `{target}` in them is written as the first reading's target with its unit: the span of its `ok` zones, or its band (`footer: "Ideal {target}"` reads "Ideal 35 – 60 %") |
 | `labels` | English | Replaces the card's own words (below) |
 | `color_scheme` | `auto` | `auto` follows the theme. `dark` or `light` uses the card's built-in colors |
-| `tap_action` | `{ action: more-info }` | What a tap on a reading or a row does: `more-info` opens the entity's dialog, `none` does nothing |
+| `tap_action` | `{ action: more-info }` | What a tap does: `more-info` opens the dialog of the reading or row tapped, `navigate` goes to `navigation_path`, `none` does nothing ([below](#taps-holds-and-the-keyboard)) |
+| `hold_action` | `{ action: none }` | What a press held for half a second does, with the same choices |
+| `double_tap_action` | `{ action: none }` | What a double tap does, with the same choices |
 
 `min`, `max`, `band`, `zones`, `unit` and `decimals` on the card apply to every entity
 that does not set its own.
@@ -379,11 +381,51 @@ With no band and no zones the gauge is plain and shows no status.
 A sensor that is missing, unavailable or not a number shows "—" and ○ Unavailable, in
 gray.
 
-## Taps and the keyboard
+## Taps, holds and the keyboard
 
-A tap on a reading or a row opens that entity's more-info dialog. Each one is a button:
-Tab reaches it, and Enter or Space opens it. `tap_action: { action: none }` turns this
-off for the whole card. On a touch screen a row is at least 44 pixels tall.
+`tap_action`, `hold_action` and `double_tap_action` take Home Assistant's own action
+shape, so a config written for a built-in card works here. Each is one of:
+
+- `{ action: more-info }`: open the dialog of the reading or row pressed.
+- `{ action: navigate, navigation_path: /lovelace/plants }`: go to another view or
+  dashboard. Home Assistant moves there as it does for its own cards, without loading
+  the page again. `navigation_replace: true` replaces the page in the browser's history
+  in place of adding one. A `navigate` with no `navigation_path` is an error on the card.
+- `{ action: none }`: nothing.
+
+By default a tap on a reading or a row opens that entity's more-info dialog. Each one is
+a button: Tab reaches it, and Enter or Space opens it. On a touch screen a row is at
+least 44 pixels tall.
+
+With `tap_action: navigate` the whole card is one button instead: a tap anywhere on it,
+or Enter or Space once Tab has reached it, goes to the path. A plant's card that opens
+the plant's own view:
+
+```yaml
+type: custom:instrument-gauge-card
+mode: bar
+entity: sensor.fern_soil_moisture
+name: Fern
+zones:
+  - { to: 20, tone: bad, label: Dry }
+  - { to: 45, tone: ok, label: Ideal }
+  - { tone: info, label: Too wet }
+tap_action:
+  action: navigate
+  navigation_path: /greenhouse/fern
+hold_action:
+  action: more-info
+```
+
+Here a hold still opens the moisture sensor's dialog.
+
+- A hold is a press kept down for half a second without moving. It does not select text
+  or open the browser's menu.
+- With a `double_tap_action`, a single tap waits a quarter of a second to see whether a
+  second one follows, as on Home Assistant's own cards.
+- The pointer cursor shows only where a tap does something. `tap_action: { action: none }`
+  leaves nothing on the card to tap or to reach with Tab.
+- The keyboard gives a tap only. A hold and a double tap need a pointer or a finger.
 
 ## Size
 

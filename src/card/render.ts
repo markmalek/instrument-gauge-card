@@ -7,7 +7,7 @@
 
 import { esc, formatTick, isPlainColor } from "./format";
 import type { Frames } from "./frames";
-import type { GaugeModel, Reading, RowView } from "./model";
+import type { GaugeModel, Reading, RowView, Taps } from "./model";
 import { fraction, RING, ringArc, ringPoint, SEMI, semiArc, semiPoint, xy } from "./scale";
 import {
   bandZoneIndex,
@@ -41,12 +41,14 @@ function spoken(name: string, r: Reading): string {
 }
 
 /**
- * What makes a part open its entity on a tap: the entity's id for the element, and a
- * button's role, place in the tab order and name for the keyboard and a screen reader.
- * `label` is already escaped. Empty when the card's taps are off.
+ * What makes a part open its entity: the entity's id for the element, and, when a tap
+ * opens it, a button's role, place in the tab order and name for the keyboard and a
+ * screen reader. `label` is already escaped. Empty when no action opens a part.
  */
-function tap(entity: string, label: string, on: boolean): string {
-  return on ? ` data-entity="${esc(entity)}" role="button" tabindex="0" aria-label="${label}"` : "";
+function tap(entity: string, label: string, taps: Taps): string {
+  if (!taps.parts) return "";
+  const id = ` data-entity="${esc(entity)}"`;
+  return taps.buttons ? `${id} role="button" tabindex="0" aria-label="${label}"` : id;
 }
 
 /** Marks a part whose sensor has no reading, so the card can gray it. */
@@ -105,7 +107,7 @@ function picture(model: GaugeModel, frames: Frames | undefined): string {
     ? `<span class="gc-pill" data-tone="${model.pill.tone}">${symbolSpan(model.pill.symbol)}${esc(model.pill.label)}</span>`
     : "";
   const opens =
-    model.tappable && model.readings.length === 1
+    model.taps.parts && model.readings.length === 1
       ? ` data-entity="${esc(model.readings[0].entity)}"`
       : "";
   return `<div class="gc-picture" style="aspect-ratio:${view.ratio.toFixed(4)}"${opens}>${images}${pill}</div>`;
@@ -186,7 +188,7 @@ function semicircle(model: GaugeModel, labels: Labels): string {
     : `<div class="gc-hero"><div class="gc-hero-main"><span class="gc-value">${esc(r.text)}</span>${unit}${statusHtml(r.status)}</div>` +
       `${words ? `<span class="gc-zones">${esc(words)}</span>` : ""}</div>`;
   return (
-    `<div class="gc-dial"${tap(r.entity, said, model.tappable)}${off(r)}>` +
+    `<div class="gc-dial"${tap(r.entity, said, model.taps)}${off(r)}>` +
     `<svg class="gc-semi" viewBox="0 0 ${SEMI.width} ${SEMI.height}" role="img" aria-label="${said}">${arcs}${ticks}${needle}</svg>` +
     `${hero}</div>`
   );
@@ -204,13 +206,7 @@ function ringFontSize(text: string): number {
  * One ring. `named` writes the reading's name under it, and `told` its status: a ring
  * alone under a picture has its name beside the picture and its status over it.
  */
-function ring(
-  r: Reading,
-  padStatus: boolean,
-  tappable: boolean,
-  named = true,
-  told = true,
-): string {
+function ring(r: Reading, padStatus: boolean, taps: Taps, named = true, told = true): string {
   const tone: ShownTone = r.status?.tone ?? "neutral";
   let shapes = `<path class="gc-track" d="${ringArc(0, 1)}"/>`;
   if (r.zones) {
@@ -242,7 +238,7 @@ function ring(
       : "";
   const said = spoken(r.name, r);
   return (
-    `<div class="gc-ring"${tap(r.entity, said, tappable)}${off(r)}><svg viewBox="0 0 ${RING.size} ${RING.size}" role="img" aria-label="${said}">${shapes}</svg>` +
+    `<div class="gc-ring"${tap(r.entity, said, taps)}${off(r)}><svg viewBox="0 0 ${RING.size} ${RING.size}" role="img" aria-label="${said}">${shapes}</svg>` +
     `${named ? `<span class="gc-name">${esc(r.name)}</span>` : ""}${told ? status : ""}</div>`
   );
 }
@@ -252,7 +248,7 @@ function rings(model: GaugeModel, columns: number | undefined): string {
   const grid = columns ? ` style="grid-template-columns:repeat(${columns}, minmax(0, 1fr))"` : "";
   const alone = model.picture !== undefined && model.readings.length === 1;
   const each = model.readings.map((r) =>
-    ring(r, padStatus, model.tappable, !alone, !alone || !model.pill),
+    ring(r, padStatus, model.taps, !alone, !alone || !model.pill),
   );
   return `<div class="gc-rings" data-count="${model.readings.length}"${grid}>${each.join("")}</div>`;
 }
@@ -362,7 +358,7 @@ function compare(model: GaugeModel, labels: Labels): string {
       const color = safeColor(r.color);
       const swatch = `<span class="gc-swatch" data-series="${i + 1}"${color ? ` style="${color.slice(1)}"` : ""} aria-hidden="true"></span>`;
       return (
-        `<div class="gc-panel"${tap(r.entity, spoken(r.name, r), model.tappable)}${off(r)}><span class="gc-panel-name">${swatch}${esc(r.name)}</span>` +
+        `<div class="gc-panel"${tap(r.entity, spoken(r.name, r), model.taps)}${off(r)}><span class="gc-panel-name">${swatch}${esc(r.name)}</span>` +
         `<span class="gc-value">${esc(r.text)}</span>` +
         `${unit ? `<span class="gc-panel-unit">${unit}</span>` : ""}${statusHtml(r.status)}</div>`
       );
@@ -392,7 +388,7 @@ function bar(model: GaugeModel, labels: Labels): string {
       : `<div class="gc-marker gc-marker-solo" style="left:${percent(r.t)}${safeColor(r.color)}"></div>`;
   const unit = r.unit ? `<span class="gc-unit">${esc(r.unit)}</span>` : "";
   return (
-    `<div class="gc-solo"${tap(r.entity, spoken(model.label, r), model.tappable)}${off(r)}>` +
+    `<div class="gc-solo"${tap(r.entity, spoken(model.label, r), model.taps)}${off(r)}>` +
     `${model.picture ? "" : `<div class="gc-hero-main"><span class="gc-value">${esc(r.text)}</span>${unit}${statusHtml(r.status)}</div>`}` +
     `${barBlock(r, marker, `${model.label} ${r.text}`, labels, model.locale, lit)}</div>`
   );
@@ -401,13 +397,13 @@ function bar(model: GaugeModel, labels: Labels): string {
 /** A row's value with its zone's word before it: "Low · 1.1 V". */
 const rowText = (r: RowView) => (r.label ? `${r.label} · ${r.text}` : r.text);
 
-function rows(all: RowView[], tappable: boolean): string {
+function rows(all: RowView[], taps: Taps): string {
   const list = all.filter((r) => r.place !== "footer");
   if (!list.length) return "";
   const each = list
     .map(
       (r) =>
-        `<div class="gc-row"${tap(r.entity, esc(`${r.name} ${rowText(r)}`), tappable)}><span class="gc-row-name">${esc(r.name)}</span>` +
+        `<div class="gc-row"${tap(r.entity, esc(`${r.name} ${rowText(r)}`), taps)}><span class="gc-row-name">${esc(r.name)}</span>` +
         `<span class="gc-row-value" data-tone="${r.tone}">${symbolSpan(r.symbol)}${esc(rowText(r))}</span></div>`,
     )
     .join("");
@@ -420,7 +416,7 @@ function footerRow(model: GaugeModel): string {
   if (!r) return "";
   const said = esc(`${r.name} ${rowText(r)}`);
   const shown = r.label ? rowText(r) : `${r.name} ${r.text}`;
-  return `<span class="gc-foot-row" data-tone="${r.tone}"${tap(r.entity, said, model.tappable)}>${symbolSpan(r.symbol)}${esc(shown)}</span>`;
+  return `<span class="gc-foot-row" data-tone="${r.tone}"${tap(r.entity, said, model.taps)}>${symbolSpan(r.symbol)}${esc(shown)}</span>`;
 }
 
 function footer(model: GaugeModel, labels: Labels): string {
@@ -452,8 +448,12 @@ export function renderCard(
           ? bar(model, labels)
           : rings(model, columns);
   const top = model.picture ? `${picture(model, frames)}${title(model)}` : header(model);
+  // A card whose tap goes elsewhere is one button, named by what it shows.
+  const pressed =
+    (model.taps.card ? ' role="button" tabindex="0"' : "") +
+    (model.taps.hold ? ' data-hold="true"' : "");
   return (
-    `<div class="gc" data-mode="${model.mode}" data-tone="${model.tone}"${model.picture ? ' data-picture="true"' : ""}>` +
-    `${top}${body}${rows(model.rows, model.tappable)}${footer(model, labels)}</div>`
+    `<div class="gc" data-mode="${model.mode}" data-tone="${model.tone}"${model.picture ? ' data-picture="true"' : ""}${pressed}>` +
+    `${top}${body}${rows(model.rows, model.taps)}${footer(model, labels)}</div>`
   );
 }

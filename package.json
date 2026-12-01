@@ -1,6 +1,6 @@
 {
   "name": "instrument-gauge-card",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Instrument Gauge Card, a Home Assistant dashboard card that shows a sensor on a dial, a ring or a comparison bar.",
   "license": "MIT",

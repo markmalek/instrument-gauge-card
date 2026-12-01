@@ -336,6 +336,46 @@ test("with taps off, nothing is a button", () => {
   assert.equal(html.includes("tabindex"), false);
 });
 
+test("a tap that navigates makes the whole card one button, and no part a button", () => {
+  const html = render({
+    entity: "sensor.fc",
+    rows: ["sensor.ph"],
+    tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" },
+  });
+  assert.match(
+    html,
+    /^<div class="gc" data-mode="ring" data-tone="[a-z]+" role="button" tabindex="0">/,
+  );
+  assert.equal(count(html, 'role="button"'), 1);
+  assert.equal(count(html, "tabindex"), 1);
+  // Nothing opens a part, so no part names its entity.
+  assert.equal(html.includes("data-entity"), false);
+  // The path is not written into the card: the element reads it from the config.
+  assert.equal(html.includes("greenhouse"), false);
+});
+
+test("a hold or a double tap that opens a part names it without making it a button", () => {
+  const html = render({
+    entity: "sensor.fc",
+    rows: ["sensor.ph"],
+    tap_action: { action: "navigate", navigation_path: "/a" },
+    hold_action: { action: "more-info" },
+  });
+  assert.match(html, /<div class="gc-ring" data-entity="sensor\.fc">/);
+  assert.match(html, /<div class="gc-row" data-entity="sensor\.ph">/);
+  assert.equal(count(html, 'role="button"'), 1, "only the card is a button");
+  assert.match(html, /^<div class="gc"[^>]* role="button" tabindex="0" data-hold="true">/);
+
+  const tapNone = render({
+    entity: "sensor.fc",
+    tap_action: { action: "none" },
+    double_tap_action: { action: "more-info" },
+  });
+  assert.match(tapNone, /<div class="gc-ring" data-entity="sensor\.fc">/);
+  assert.equal(tapNone.includes('role="button"'), false);
+  assert.equal(tapNone.includes("data-hold"), false);
+});
+
 test("an entity id from the config is escaped where it becomes an attribute", () => {
   // parseConfig lets anything without a space follow the dot.
   const html = render({ entity: 'sensor.a"><b>' });

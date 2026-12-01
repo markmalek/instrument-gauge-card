@@ -77,14 +77,26 @@ export interface PictureView {
   fit: PictureFit;
 }
 
+/** What a press on the card can reach, from its tap, hold and double tap actions. */
+export interface Taps {
+  /** Each reading and row names its entity, for an action that opens the one pressed. */
+  parts: boolean;
+  /** Each reading and row is a button: a tap opens its entity. */
+  buttons: boolean;
+  /** The whole card is one button: a tap does one thing wherever it lands. */
+  card: boolean;
+  /** A hold does something, so a long press must not select text or open a menu. */
+  hold: boolean;
+}
+
 export interface GaugeModel {
   mode: Mode;
   label: string;
   scope?: string;
   /** The worst tone on the card: the header's dot. */
   tone: ShownTone;
-  /** True when a tap on a reading or a row opens its entity. */
-  tappable: boolean;
+  /** What a press on the card can reach. */
+  taps: Taps;
   readings: Reading[];
   /** Compare cards: each later marker's difference from the first. */
   deltas: (string | undefined)[];
@@ -349,7 +361,7 @@ export function buildModel(
     readings,
     deltas,
     rows,
-    tappable: config.tap === "more-info",
+    taps: tapsOf(config),
     legend: readings.some((r) => r.band !== undefined && r.zones === undefined),
   };
   if (scope) model.scope = scope;
@@ -369,4 +381,14 @@ export function buildModel(
     if (config.picture.status && pill) model.pill = pill;
   }
   return model;
+}
+
+function tapsOf(config: GaugeConfig): Taps {
+  const { tap, hold, double_tap } = config.actions;
+  return {
+    parts: [tap, hold, double_tap].some((a) => a.action === "more-info"),
+    buttons: tap.action === "more-info",
+    card: tap.action === "navigate",
+    hold: hold.action !== "none",
+  };
 }

@@ -209,10 +209,19 @@ ha-card:not(:defined) { background: var(--ha-card-background, var(--gauge-card))
 .gc-status[data-tone="info"], .gc-row-value[data-tone="info"], .gc-foot-row[data-tone="info"], .gc-pill[data-tone="info"] { color: var(--gauge-hi); }
 .gc-status[data-tone="neutral"], .gc-status[data-tone="off"] { color: var(--gauge-muted); }
 
-/* A part that opens its entity. The outline shows for the keyboard only. */
-[data-entity] { cursor: pointer; border-radius: ${radius("md")}; -webkit-tap-highlight-color: transparent; }
-[data-entity]:focus-visible { outline: 2px solid var(--ha-color-focus, var(--gauge-ac)); outline-offset: 2px; }
-[data-entity]:active { opacity: 0.7; }
+/* A part a tap opens, or a whole card a tap acts on. The outline shows for the keyboard
+   only. A part named only for a hold or a double tap is not a button and keeps the
+   default cursor. */
+[data-entity][role="button"] { cursor: pointer; border-radius: ${radius("md")}; -webkit-tap-highlight-color: transparent; }
+[data-entity][role="button"]:focus-visible { outline: 2px solid var(--ha-color-focus, var(--gauge-ac)); outline-offset: 2px; }
+[data-entity][role="button"]:active { opacity: 0.7; }
+/* The card's ring is drawn over its content, since a picture would cover an outline. */
+.gc[role="button"] { position: relative; cursor: pointer; border-radius: var(--ha-card-border-radius, ${radius("lg")}); -webkit-tap-highlight-color: transparent; }
+.gc[role="button"]:focus-visible { outline: none; }
+.gc[role="button"]:focus-visible::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--ha-color-focus, var(--gauge-ac)); pointer-events: none; }
+.gc[role="button"]:active { opacity: 0.85; }
+/* A long press is a hold: it neither selects text nor opens the browser's menu. */
+.gc[data-hold] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 /* A sensor with no reading: its number is gray, as its status is. */
 [data-off] .gc-value { color: var(--gauge-muted); }
 [data-off] .gc-num { fill: var(--gauge-muted); }
