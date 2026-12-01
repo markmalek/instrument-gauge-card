@@ -80,7 +80,9 @@ class InstrumentGaugeCard extends HTMLElement {
     this.#config = parseConfig(raw);
     // A card forced to dark or light keeps its built-in colors instead of the theme's.
     this.toggleAttribute("data-forced", this.#config.colorScheme !== "auto");
-    // A new config starts over: an address that failed may have been fixed.
+    // A new config starts over: an address that failed may have been fixed, and a press
+    // begun under the old config is not acted on under this one.
+    this.#gestures.stop();
     this.#frames = undefined;
     this.#failed.clear();
     this.#drawn = "";
@@ -130,7 +132,11 @@ class InstrumentGaugeCard extends HTMLElement {
     for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
       mount.addEventListener(type, () => gestures.up());
     }
-    mount.addEventListener("click", (event) => gestures.click(event.target));
+    // A double tap is two clicks on one part: a reading or a row, or else the card.
+    mount.addEventListener("click", (event) => {
+      const target = event.target as Element | null;
+      gestures.click(target, target?.closest?.("[data-entity]") ?? mount);
+    });
     // A long press on a touch screen opens the browser's menu, which a hold replaces.
     mount.addEventListener("contextmenu", (event) => {
       if (this.#config?.actions.hold.action !== "none") event.preventDefault();

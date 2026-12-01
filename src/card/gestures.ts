@@ -1,6 +1,6 @@
 // Tap, hold and double tap, told apart as Home Assistant's own cards do: a press held
 // for half a second is a hold, and when a double tap does something, a tap waits a
-// quarter of a second for a second one before it counts as a tap.
+// quarter of a second for a second one on the same part before it counts as a tap.
 
 import type { Gesture } from "./config";
 
@@ -28,22 +28,28 @@ const REAL_CLOCK: Clock = {
   clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
 };
 
+/** Acts on a gesture; true when it did something. */
+export type Emit = (gesture: Gesture, target: EventTarget | null) => boolean;
+
+/** A tap waiting to see whether a second one follows on the same part. */
+interface Waiting {
+  timer: unknown;
+  target: EventTarget | null;
+  key: unknown;
+}
+
 export class Gestures {
   readonly #wanted: () => Wanted;
-  readonly #emit: (gesture: Gesture, target: EventTarget | null) => void;
+  readonly #emit: Emit;
   readonly #clock: Clock;
   #holdTimer: unknown;
-  #tapTimer: unknown;
+  #waiting?: Waiting;
   /** Where the press began, while it may still become a hold. */
   #start?: [number, number];
-  /** The press became a hold, so the click that ends it is not a tap. */
+  /** The press became a hold that did something, so the click that ends it is no tap. */
   #held = false;
 
-  constructor(
-    wanted: () => Wanted,
-    emit: (gesture: Gesture, target: EventTarget | null) => void,
-    clock: Clock = REAL_CLOCK,
-  ) {
+  constructor(wanted: () => Wanted, emit: Emit, clock: Clock = REAL_CLOCK) {
     this.#wanted = wanted;
     this.#emit = emit;
     this.#clock = clock;
@@ -58,8 +64,9 @@ export class Gestures {
     this.#holdTimer = this.#clock.set(() => {
       this.#holdTimer = undefined;
       this.#start = undefined;
-      this.#held = true;
-      this.#emit("hold", target);
+      // A hold with nothing to act on, such as more-info away from any reading, leaves
+      // the press to end as a tap.
+      this.#held = this.#emit("hold", target);
     }, HOLD_MS);
   }
 
@@ -74,8 +81,12 @@ export class Gestures {
     this.#endHold();
   }
 
-  /** A click: a tap, the second half of a double tap, or the end of a hold. */
-  click(target: EventTarget | null) {
+  /**
+   * A click: a tap, the second half of a double tap, or the end of a hold. `key` names
+   * the part clicked, so that two clicks on different nodes of one reading are a double
+   * tap and clicks on two readings are two taps.
+   */
+  click(target: EventTarget | null, key: unknown = target) {
     if (this.#held) {
       this.#held = false;
       return;
@@ -84,23 +95,29 @@ export class Gestures {
       this.#emit("tap", target);
       return;
     }
-    if (this.#tapTimer !== undefined) {
-      this.#clock.clear(this.#tapTimer);
-      this.#tapTimer = undefined;
-      this.#emit("double_tap", target);
-      return;
+    const waiting = this.#waiting;
+    if (waiting) {
+      this.#clock.clear(waiting.timer);
+      this.#waiting = undefined;
+      if (waiting.key === key) {
+        this.#emit("double_tap", target);
+        return;
+      }
+      // Another part: the first tap does not wait for a second one any longer.
+      this.#emit("tap", waiting.target);
     }
-    this.#tapTimer = this.#clock.set(() => {
-      this.#tapTimer = undefined;
+    const timer = this.#clock.set(() => {
+      this.#waiting = undefined;
       this.#emit("tap", target);
     }, DOUBLE_MS);
+    this.#waiting = { timer, target, key };
   }
 
-  /** Forget a press in progress: the card left the page. */
+  /** Forget a press in progress: the card left the page, or its config changed. */
   stop() {
     this.#endHold();
-    if (this.#tapTimer !== undefined) this.#clock.clear(this.#tapTimer);
-    this.#tapTimer = undefined;
+    if (this.#waiting) this.#clock.clear(this.#waiting.timer);
+    this.#waiting = undefined;
     this.#held = false;
   }
 

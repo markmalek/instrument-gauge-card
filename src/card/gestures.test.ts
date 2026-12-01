@@ -6,14 +6,17 @@ import type { Gesture } from "./config";
 import { DOUBLE_MS, Gestures, HOLD_MS, type Wanted } from "./gestures";
 
 /** A clock that runs only when told to, and the gestures it produced. */
-function rig(wanted: Wanted) {
+function rig(wanted: Wanted, acts: (gesture: Gesture) => boolean = () => true) {
   let now = 0;
   let next = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
   const seen: [Gesture, unknown][] = [];
   const gestures = new Gestures(
     () => wanted,
-    (gesture, target) => seen.push([gesture, target]),
+    (gesture, target) => {
+      seen.push([gesture, target]);
+      return acts(gesture);
+    },
     {
       set: (fn, ms) => {
         timers.set(++next, { at: now + ms, fn });
@@ -91,12 +94,13 @@ test("a press let go early is a tap, and one that moves is neither", () => {
   gestures.move(100, 100);
 });
 
-test("with a double tap wanted, a tap waits for a second one", () => {
+test("with a double tap wanted, a tap waits for a second one on the same part", () => {
   const { gestures, seen, run } = rig({ hold: false, double: true });
-  gestures.click(A);
+  // Two nodes inside one part: the key names the part.
+  gestures.click(A, "part");
   run(DOUBLE_MS - 1);
   assert.deepEqual(seen, []);
-  gestures.click(B);
+  gestures.click(B, "part");
   assert.deepEqual(seen, [["double_tap", B]]);
   run(DOUBLE_MS);
   assert.equal(seen.length, 1, "the first tap was taken into the double tap");
@@ -104,6 +108,31 @@ test("with a double tap wanted, a tap waits for a second one", () => {
   gestures.click(A);
   run(DOUBLE_MS);
   assert.deepEqual(seen.at(-1), ["tap", A]);
+});
+
+test("taps on two different parts are two taps, not a double tap", () => {
+  const { gestures, seen, run } = rig({ hold: false, double: true });
+  gestures.click(A, "first reading");
+  gestures.click(B, "second reading");
+  // The first part's tap is not kept waiting behind the second's.
+  assert.deepEqual(seen, [["tap", A]]);
+  run(DOUBLE_MS);
+  assert.deepEqual(seen, [
+    ["tap", A],
+    ["tap", B],
+  ]);
+});
+
+test("a hold that does nothing leaves the press to be a tap", () => {
+  const { gestures, seen, run } = rig({ hold: true, double: false }, (g) => g !== "hold");
+  gestures.down(0, 0, A);
+  run(HOLD_MS);
+  gestures.up();
+  gestures.click(A);
+  assert.deepEqual(seen, [
+    ["hold", A],
+    ["tap", A],
+  ]);
 });
 
 test("stop forgets a press under way", () => {

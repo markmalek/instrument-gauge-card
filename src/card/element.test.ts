@@ -288,6 +288,68 @@ test("a double tap does its own action, and a single tap waits to be sure", asyn
   card.remove();
 });
 
+test("taps on two readings, with a double tap set, open both", async () => {
+  const card = await mounted({
+    entities: ["sensor.fc", "sensor.other_power"],
+    double_tap_action: { action: "more-info" },
+  });
+  const [first, second] = card.shadowRoot?.querySelectorAll(".gc-ring svg") ?? [];
+  const requests = await sent(async () => {
+    press(first, "click");
+    press(second, "click");
+    await settle(300);
+  });
+  assert.deepEqual(requests, [
+    ["hass-more-info", { entityId: "sensor.fc" }],
+    ["hass-more-info", { entityId: "sensor.other_power" }],
+  ]);
+  card.remove();
+});
+
+test("a hold with nothing to open leaves the press a tap", async () => {
+  const card = await mounted({
+    entity: "sensor.fc",
+    tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" },
+    hold_action: { action: "more-info" },
+  });
+  // The header names no entity, so more-info has nothing to open there.
+  const head = card.shadowRoot?.querySelector(".gc-head");
+  const requests = await sent(async () => {
+    press(head, "pointerdown");
+    await settle(550);
+    press(head, "pointerup");
+    press(head, "click");
+  });
+  assert.deepEqual(requests, [
+    ["hass-action", { config: { tap_action: TO_PLANT }, action: "tap" }],
+  ]);
+  card.remove();
+});
+
+test("a press begun under one config is not acted on under the next", async () => {
+  const old = { action: "navigate", navigation_path: "/old" };
+  const card = await mounted({ entity: "sensor.fc", double_tap_action: old, hold_action: old });
+  const ring = () => card.shadowRoot?.querySelector(".gc-ring svg");
+  const requests = await sent(async () => {
+    // A tap waiting for a second one, then a press on its way to a hold.
+    press(ring(), "click");
+    card.setConfig({
+      entity: "sensor.fc",
+      tap_action: { action: "navigate", navigation_path: "/new" },
+    });
+    await settle(300);
+    card.setConfig({ entity: "sensor.fc", hold_action: old });
+    press(ring(), "pointerdown");
+    card.setConfig({
+      entity: "sensor.fc",
+      hold_action: { action: "navigate", navigation_path: "/new" },
+    });
+    await settle(550);
+  });
+  assert.deepEqual(requests, []);
+  card.remove();
+});
+
 test("a tap still waiting when the card leaves the page is dropped", async () => {
   const card = await mounted({
     entity: "sensor.fc",
