@@ -306,6 +306,50 @@ test("taps on two readings, with a double tap set, open both", async () => {
   card.remove();
 });
 
+test("a hold that opens a reading does not split the card's double tap", async () => {
+  const go = (path: string) => ({ action: "navigate", navigation_path: path });
+  const card = await mounted({
+    entity: "sensor.fc",
+    tap_action: go("/tap"),
+    double_tap_action: go("/double"),
+    hold_action: { action: "more-info" },
+  });
+  const requests = await sent(async () => {
+    // Both clicks are on the card, which is what tap and double tap act on.
+    press(card.shadowRoot?.querySelector(".gc-head"), "click");
+    press(card.shadowRoot?.querySelector(".gc-ring svg"), "click");
+    await settle(300);
+  });
+  assert.deepEqual(requests, [
+    [
+      "hass-action",
+      {
+        config: { double_tap_action: { ...go("/double"), navigation_replace: false } },
+        action: "double_tap",
+      },
+    ],
+  ]);
+  card.remove();
+});
+
+test("a double tap with nothing to open is the card's tap", async () => {
+  const card = await mounted({
+    entity: "sensor.fc",
+    tap_action: { action: "navigate", navigation_path: "/greenhouse/fern" },
+    double_tap_action: { action: "more-info" },
+  });
+  const head = card.shadowRoot?.querySelector(".gc-head");
+  const requests = await sent(async () => {
+    press(head, "click");
+    press(head, "click");
+    await settle(300);
+  });
+  assert.deepEqual(requests, [
+    ["hass-action", { config: { tap_action: TO_PLANT }, action: "tap" }],
+  ]);
+  card.remove();
+});
+
 test("a hold with nothing to open leaves the press a tap", async () => {
   const card = await mounted({
     entity: "sensor.fc",

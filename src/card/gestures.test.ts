@@ -123,6 +123,17 @@ test("taps on two different parts are two taps, not a double tap", () => {
   ]);
 });
 
+test("a double tap that does nothing is the tap its first click would have been", () => {
+  const { gestures, seen, run } = rig({ hold: false, double: true }, (g) => g !== "double_tap");
+  gestures.click(A, "card");
+  gestures.click(B, "card");
+  run(DOUBLE_MS);
+  assert.deepEqual(seen, [
+    ["double_tap", B],
+    ["tap", A],
+  ]);
+});
+
 test("a hold that does nothing leaves the press to be a tap", () => {
   const { gestures, seen, run } = rig({ hold: true, double: false }, (g) => g !== "hold");
   gestures.down(0, 0, A);

@@ -132,10 +132,15 @@ class InstrumentGaugeCard extends HTMLElement {
     for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
       mount.addEventListener(type, () => gestures.up());
     }
-    // A double tap is two clicks on one part: a reading or a row, or else the card.
+    // A double tap is two clicks on one thing a tap or a double tap acts on: a reading
+    // or a row when either opens one, else the card. Parts named for a hold alone do
+    // not split the card.
     mount.addEventListener("click", (event) => {
       const target = event.target as Element | null;
-      gestures.click(target, target?.closest?.("[data-entity]") ?? mount);
+      const actions = this.#config?.actions;
+      const byPart = [actions?.tap, actions?.double_tap].some((a) => a?.action === "more-info");
+      const part = byPart ? target?.closest?.("[data-entity]") : null;
+      gestures.click(target, part ?? mount);
     });
     // A long press on a touch screen opens the browser's menu, which a hold replaces.
     mount.addEventListener("contextmenu", (event) => {

@@ -422,7 +422,9 @@ Here a hold still opens the moisture sensor's dialog.
 - A hold is a press kept down for half a second without moving. It does not select text
   or open the browser's menu.
 - With a `double_tap_action`, a single tap waits a quarter of a second to see whether a
-  second one follows, as on Home Assistant's own cards.
+  second one follows, as on Home Assistant's own cards. Both taps must land on the same
+  reading or row, or anywhere on a card whose tap navigates. A hold or a double tap with
+  nothing to open, away from any reading, counts as a tap.
 - The pointer cursor shows only where a tap does something. `tap_action: { action: none }`
   leaves nothing on the card to tap or to reach with Tab.
 - The keyboard gives a tap only. A hold and a double tap need a pointer or a finger.

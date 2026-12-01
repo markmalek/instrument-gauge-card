@@ -100,7 +100,9 @@ export class Gestures {
       this.#clock.clear(waiting.timer);
       this.#waiting = undefined;
       if (waiting.key === key) {
-        this.#emit("double_tap", target);
+        // A double tap with nothing to act on, such as more-info away from any reading,
+        // is the tap its first click would have been.
+        if (!this.#emit("double_tap", target)) this.#emit("tap", waiting.target);
         return;
       }
       // Another part: the first tap does not wait for a second one any longer.
